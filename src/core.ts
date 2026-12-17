@@ -3,7 +3,7 @@ export interface Job {id:string;text:string;stage:string;role:string;deps:string
 export type Member=Person & {thread?:string;readOnly?:boolean;end?:number}
 export type Entry=Update & {seq:number;time:number;job?:string;project:string;session?:string}
 export type OfficeState={cwd:string;people:Member[];jobs:Job[];events:Entry[];seq:number;pending:(Approval & {id:string})[];limit:number;paused:boolean;templates:string[];budget:number}
-export type Snapshot={state?:OfficeState;catalog?:Catalog;recent:string[];git:string;info:string;overview:{cwd:string;active:number;pending:number}[]}
+export type Snapshot={cli?:boolean;state?:OfficeState;catalog?:Catalog;recent:string[];git:string;info:string;overview:{cwd:string;active:number;pending:number}[]}
 export const running=(j:Job)=>['Assigned','In progress','Waiting'].includes(j.stage)
 export const initial=(cwd:string):OfficeState=>({cwd,people:[{id:'main',name:'Codex',role:'Orchestrator',kind:'main',task:'',status:'available'}],jobs:[],events:[],seq:0,pending:[],limit:2,paused:false,templates:[],budget:0})
 export function restore(s:OfficeState){

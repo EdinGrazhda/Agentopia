@@ -8,15 +8,22 @@
   },
   "scripts": {
     "test": "vitest run",
-    "build": "tsc && vite build --base=./ && esbuild src/main.ts src/preload.ts --bundle --platform=node --external:electron --outdir=dist --out-extension:.js=.cjs",
-    "start": "electron ."
+    "build": "tsc && vite build --base=./ && esbuild src/main.ts src/preload.ts --bundle --platform=node --external:electron --external:node-pty --outdir=dist --out-extension:.js=.cjs",
+    "start": "electron .",
+    "e2e": "xvfb-run -a node tests/desktop.mjs",
+    "deb": "bash linux/package.sh",
+    "linux": "xvfb-run -a node tests/linux.mjs",
+    "live": "xvfb-run -a node tests/desktop.mjs --live --approval"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "lucide-react": "^1.93.0",
+    "node-pty": "^1.1.0",
     "pixi.js": "^8.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

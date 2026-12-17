@@ -1,3 +1,4 @@
+import {launchCli} from './pty'
 import {app,BrowserWindow,dialog,ipcMain} from 'electron'
 import {DatabaseSync} from 'node:sqlite'
 import {execFile} from 'node:child_process'
@@ -22,9 +23,10 @@ function refresh(){
  if(win&&!win.isDestroyed())win.webContents.send('snapshot',snapshot())
  },90)
 }
-function snapshot():Snapshot{return {state:current?.s,catalog:current?.catalog,info:current?.info||'',git:current?.changes||'',recent:recent(),overview:Array.from(projects.values(),p=>({cwd:p.cwd,active:p.s.jobs.filter(running).length,pending:p.s.pending.length}))}}
+function snapshot():Snapshot{return {cli:!!current?.cli,state:current?.s,catalog:current?.catalog,info:current?.info||'',git:current?.changes||'',recent:recent(),overview:Array.from(projects.values(),p=>({cwd:p.cwd,active:p.s.jobs.filter(running).length,pending:p.s.pending.length}))}}
 class Project{
  s:OfficeState
+ cli?:ReturnType<typeof launchCli>
  runtime:Runtime
  catalog?:Catalog
  info='Connecting to Codex…'
@@ -69,6 +71,7 @@ class Project{
  return thread
  }
  pump(){
+ if(this.cli)return
  let j:Job|undefined
  while((j=ready(this.s))){
  j.stage='Assigned'
@@ -97,8 +100,19 @@ class Project{
  const job="id" in a?s.jobs.find(j=>j.id===a.id):undefined
  const checkRole=(r:string)=>{if(r&&!this.catalog?.agents.some(d=>d.name===r))throw Error('Unknown role')}
  switch(a.op){
+ case 'startCli':{
+ if(this.cli||s.paused||s.jobs.some(running)||s.pending.length)throw Error('Resume scheduling and wait for active tasks before launching the CLI.')
+ this.cli=launchCli(this.cwd,data=>{
+ if(current===this&&!win.isDestroyed())win.webContents.send('terminal',this.cwd,data)
+ },code=>{this.cli=undefined;apply(s,{id:'main',type:'cli',text:'Independent CLI exited with code '+code});this.changed();void this.scan();this.pump()})
+ break
+ }
+ case 'key':this.cli?.term.write(a.input);return
+ case 'resize':this.cli?.term.resize(a.cols,a.rows);return
+ case 'repaint':this.cli?.repaint();return
+ case 'stopCli':this.cli?.close();return
  case 'refresh':await this.scan();break
- case 'diff':await this.status();this.changes+='\n'+clean(await git(this.cwd,'diff','--no-ext-diff','--no-textconv','HEAD'));break
+ case 'diff':await this.status();if(this.changes!=='Git unavailable')this.changes+='\n'+clean(await git(this.cwd,'diff','--no-ext-diff','--no-textconv','HEAD').catch(()=>git(this.cwd,'diff','--no-ext-diff','--no-textconv','--cached')));break
  case 'pause':s.paused=!s.paused;break
  case 'limit':s.limit=a.limit;s.budget=a.budget;break
  case 'template':if(a.text.trim())s.templates=[...new Set([...s.templates,a.text])].slice(-25);break
@@ -156,6 +170,13 @@ function open(path:string){
  projects.set(cwd,current);current.save();refresh()
 }
 app.setName('Agentopia')
+process.umask(0o077)
+if(!app.requestSingleInstanceLock())app.quit()
+app.on('second-instance',(_event,args,cwd)=>{
+ const folder=args.slice(app.isPackaged?1:2).find(a=>!a.startsWith('-'))
+ if(folder)try{open(resolve(cwd,folder))}catch{}
+ win?.show();win?.focus()
+})
 app.whenReady().then(()=>{
  db=new DatabaseSync(join(app.getPath('userData'),'office.sqlite'))
  db.exec('CREATE TABLE IF NOT EXISTS offices (cwd TEXT PRIMARY KEY,touched INTEGER,data TEXT)')
@@ -190,4 +211,4 @@ app.whenReady().then(()=>{
  void win.loadFile(join(__dirname,'index.html'))
 })
 app.on('window-all-closed',()=>app.quit())
-app.on('before-quit',()=>{for(const p of projects.values()){p.save();p.runtime.close()}db?.close()})
+app.on('before-quit',()=>{for(const p of projects.values()){p.save();p.runtime.close();p.cli?.close()}db?.close()})

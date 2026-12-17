@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+export PATH="$HOME/.local/bin:$PATH"
+if [ "$#" -gt 1 ]; then echo 'Usage: agentopia [directory]' >&2; exit 2; fi
+if [ "$#" -eq 1 ]; then
+  [ -d "$1" ] || { echo "Select a project directory" >&2; exit 2; }
+  set -- "$(realpath -- "$1")"
+fi
+exec /opt/agentopia/agentopia "$@"

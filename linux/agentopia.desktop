@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Agentopia
+Comment=Open a local Codex office
+Type=Application
+Exec=agentopia %f
+Icon=agentopia
+Terminal=false
+Categories=Development;IDE;
+StartupWMClass=Agentopia
