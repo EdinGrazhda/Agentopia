@@ -13,13 +13,20 @@ export const schema = z
         "pause",
         "refresh",
         "diff",
+        "reviewGit",
+        "commits",
+        "branches",
+        "pushes",
         "startCli",
         "stopCli",
         "repaint",
       ]),
     }),
     z.object({ op: z.enum(["new", "worktree"]), name }),
-    z.object({ op: z.enum(["resume", "interrupt", "switch"]), id }),
+    z.object({
+      op: z.enum(["resume", "interrupt", "switch", "removeSession"]),
+      id,
+    }),
     z.object({ op: z.literal("add"), id: id.min(1), readOnly: z.boolean() }),
     z.object({
       op: z.literal("answer"),
@@ -38,6 +45,17 @@ export const schema = z
       limit: z.number().int().min(1).max(8),
       budget: z.number().int().nonnegative(),
     }),
+    z.object({ op: z.literal("files"), query: z.string().max(200) }),
+    z.object({
+      op: z.literal("reviewDecision"),
+      ids: z
+        .array(z.string().regex(/^[a-f0-9]{64}-\d+$/))
+        .min(1)
+        .max(50000),
+      accept: z.boolean(),
+    }),
+    z.object({ op: z.literal("autoAccept"), enabled: z.boolean() }),
+    z.object({ op: z.literal("permissions"), fullAccess: z.boolean() }),
     z.object({ op: z.literal("key"), input: z.string().max(131072) }),
     z.object({
       op: z.literal("resize"),
@@ -54,7 +72,16 @@ export const schema = z
     z.object({
       op: z.literal("send"),
       queue: z.boolean(),
-      text,
+      text: z.string().max(32000),
+      images: z
+        .array(
+          z
+            .string()
+            .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+            .max(7000000),
+        )
+        .max(4)
+        .optional(),
       id,
       role: id,
       readOnly: z.boolean(),

@@ -333,6 +333,9 @@ pre {
   overflow-wrap: anywhere;
 }
 .composer {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
   border: 1px solid #455263;
   background: #10151b;
   border-radius: 8px;
@@ -422,4 +425,328 @@ aside button small {
 }
 .agent-hit:focus-visible {
   outline: 1px solid #b9ffe0;
+}
+.prompt-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.prompt-wrap textarea {
+  width: 100%;
+}
+.file-suggestions {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 20;
+  width: min(480px, 90vw);
+  max-height: 220px;
+  overflow-y: auto;
+  background: #192431;
+  border: 1px solid #4b6076;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px #0008;
+}
+.file-suggestions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.prompt-images {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+}
+.prompt-images span {
+  position: relative;
+}
+.prompt-images img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.prompt-images button {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  padding: 0 4px;
+}
+.patch {
+  margin: 6px 0;
+}
+.patch .added {
+  color: #91ddb0;
+}
+.patch .removed {
+  color: #ff9898;
+}
+.patch .hunk {
+  color: var(--blue);
+}
+.preview-bar {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+.preview-bar input {
+  flex: 1;
+}
+.preview-frame {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  background: white;
+}
+.git-views {
+  position: sticky;
+  top: -10px;
+  background: #14191f;
+  border-bottom: 1px solid var(--line);
+  font-family: system-ui, sans-serif;
+}
+.git-context {
+  margin: 8px 0;
+  color: var(--muted);
+}
+.git-entry {
+  display: grid;
+  grid-template-columns: 8ch minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.git-entry code {
+  color: var(--blue);
+}
+.git-entry b {
+  font:
+    500 13px system-ui,
+    sans-serif;
+}
+.git-entry small {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pipeline {
+  flex-shrink: 0;
+}
+.pipeline-state {
+  color: var(--blue);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.pipeline ol {
+  list-style: none;
+  margin: 10px 0 0 5px;
+  padding: 0;
+}
+.pipeline li {
+  position: relative;
+  border-left: 1px solid #405267;
+  padding: 0 0 10px 12px;
+}
+.pipeline li:last-child {
+  border-color: transparent;
+}
+.pipeline li::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  background: #71859c;
+  border-radius: 50%;
+}
+.pipeline li:first-child::before {
+  background: var(--blue);
+  box-shadow: 0 0 0 3px #83baff22;
+}
+.pipeline li.warn::before {
+  background: #ffba80;
+}
+.pipeline summary {
+  font-weight: 600;
+  font-size: 12px;
+}
+.pipeline summary span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+}
+.pipeline details[open] summary span {
+  display: none;
+}
+.pipeline time {
+  float: right;
+  font: 11px/18px monospace;
+  color: var(--muted);
+}
+.pipeline pre {
+  margin: 5px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  background: #10151b;
+  padding: 7px;
+  font-size: 12px;
+}
+.pipeline button {
+  color: var(--blue);
+  font-size: 12px;
+}
+.review h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.review p,
+.review small {
+  color: var(--muted);
+  margin: 5px 0 12px;
+}
+.review p.warn {
+  color: #ffba80;
+}
+.review section {
+  gap: 8px;
+}
+.review-options {
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+}
+.review-options label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: white;
+  text-transform: none;
+  font-size: 13px;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.review-options input {
+  accent-color: var(--blue);
+}
+.review-options small {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.review .review-key {
+  gap: 18px;
+  font-size: 12px;
+}
+.decisions {
+  display: flex;
+  gap: 6px;
+}
+.decisions button:first-child,
+.review-key span:first-child {
+  color: #89ddb0;
+}
+.decisions button:last-child,
+.review-key span:last-child {
+  color: #ffa49d;
+}
+.review-key span:nth-child(2) {
+  color: #f3cd85;
+}
+.review-item {
+  padding: 0 0 12px;
+  border-top: 1px solid var(--line);
+}
+.compare {
+  border: 1px solid #35404c;
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 480px;
+  margin: 8px 0;
+}
+.compare strong {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  background: #212934;
+}
+.compare table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font: 12px/1.6 monospace;
+}
+.compare th {
+  background: #19232c;
+  position: sticky;
+  top: 0;
+  text-align: left;
+  color: #a7bad0;
+  padding: 4px 10px;
+}
+.compare td {
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0 5px;
+}
+.compare td + td,
+.compare th + th {
+  border-left: 1px solid #3b4753;
+}
+.compare td span {
+  color: #9baebd;
+  display: inline-block;
+  min-width: 5ch;
+  text-align: right;
+  margin-right: 1ch;
+  user-select: none;
+}
+.compare .added td:last-child {
+  background: #17392d;
+  color: #aff1c4;
+}
+.compare .removed td:first-child {
+  background: #45262d;
+  color: #ffb7ae;
+}
+.compare .modified td {
+  background: #392f20;
+  color: #ffd79c;
+}
+.compare .modified td:last-child {
+  background: #34371f;
+  color: #e7eaa2;
+}
+.compare .hunk {
+  background: #1c2b3c;
+  color: #a3ccfa;
+}
+.review-options input[role="switch"] {
+  appearance: none;
+  width: 34px;
+  height: 19px;
+  padding: 2px;
+  border-radius: 12px;
+  background: #566270;
+  cursor: pointer;
+}
+.review-options input[role="switch"]::before {
+  content: "";
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: white;
+}
+.review-options input[role="switch"]:checked {
+  background: #247d62;
+}
+.review-options input[role="switch"]:checked::before {
+  transform: translateX(15px);
 }

@@ -1,3 +1,6 @@
+import CodeReview from "./CodeReview";
+import Pipeline from "./Pipeline";
+import { LiveChanges, Preview } from "./LivePanels";
 import Cli from "./Cli";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +18,7 @@ import {
   Plus,
   Minus,
   GitBranch,
+  GitCompare,
   Pause,
   Play,
   Maximize,
@@ -42,6 +46,7 @@ const pages = {
   Tasks: Layers,
   Workflows: Workflow,
   History,
+  "Code Review": GitCompare,
   Approvals: ShieldCheck,
   "MCP servers": Plug,
   Skills: Zap,
@@ -143,9 +148,18 @@ function Workspace({
     [answers, B] = useState<Record<string, string>>({}),
     [who, U] = useState(""),
     [job, J] = useState("");
+  const [images, setImages] = useState<string[]>([]);
+  const [mention, setMention] = useState<{
+    start: number;
+    end: number;
+    query: string;
+  } | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [, tick] = useState(0);
   const p = s.people.find((a) => a.id === id) || s.people[0];
+  const inspector = useRef<HTMLElement>(null);
   const select = (id: string) => {
+    inspector.current?.scrollTo(0, 0);
     I(id);
     P("Office");
     T("Conversation");
@@ -154,6 +168,8 @@ function Workspace({
     M("");
     E("");
     F("");
+    setImages([]);
+    setMention(null);
   };
   const log = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
@@ -195,11 +211,12 @@ function Workspace({
                 : !!e.text && !["diff", "file", "output"].includes(e.type),
         );
   const submit = async (backlog = false) => {
-    if (!text.trim()) return;
+    if (!text.trim() && !images.length) return;
     const result = await act({
       op: "send",
       queue: page === "Workflows",
       text,
+      images,
       id: page === "Workflows" ? "main" : p.id,
       role: page === "Workflows" ? role : "",
       model: page === "Settings" ? "" : model,
@@ -211,6 +228,8 @@ function Workspace({
     });
     if (result !== false) {
       F("");
+      setImages([]);
+      setMention(null);
       D([]);
       if (page === "Workflows") P("Tasks");
       T("Conversation");
@@ -221,7 +240,8 @@ function Workspace({
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (log.current && tab !== "Git")
+      log.current.scrollTop = log.current.scrollHeight;
   }, [items.length, items.at(-1)?.text, tab, id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -331,30 +351,156 @@ function Workspace({
       >
         <Icon />
         {x}
+        {x === "Code Review" && s.pending.some((p) => p.files) && (
+          <b>{s.pending.filter((p) => p.files).length}</b>
+        )}
         {x === "Approvals" && s.pending.length > 0 && <b>{s.pending.length}</b>}
       </button>
     );
   });
+  useEffect(() => {
+    if (!mention) {
+      setSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void act({ op: "files", query: mention.query }).then((result) => {
+        if (!cancelled)
+          setSuggestions(Array.isArray(result) ? (result as string[]) : []);
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [mention?.query]);
+  function chooseFile(path: string) {
+    if (!mention) return;
+    const inserted = `@${path} `;
+    F(text.slice(0, mention.start) + inserted + text.slice(mention.end));
+    const cursor = mention.start + inserted.length;
+    setMention(null);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(cursor, cursor);
+    });
+  }
   const command = (
-    <textarea
-      ref={input}
-      aria-label="Prompt"
-      value={text}
-      onChange={(e) => F(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    <div className="prompt-wrap">
+      {mention && suggestions.length > 0 && (
+        <div
+          className="file-suggestions"
+          role="listbox"
+          aria-label="Project files"
+        >
+          {suggestions.map((path) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected="false"
+              key={path}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => chooseFile(path)}
+            >
+              {path}
+            </button>
+          ))}
+        </div>
+      )}
+      {images.length > 0 && (
+        <div className="prompt-images">
+          {images.map((image, index) => (
+            <span key={index}>
+              <img src={image} alt={`Pasted image ${index + 1}`} />
+              <button
+                type="button"
+                aria-label={`Remove image ${index + 1}`}
+                onClick={() =>
+                  setImages((old) => old.filter((_, i) => i !== index))
+                }
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <textarea
+        ref={input}
+        aria-label="Prompt"
+        value={text}
+        onChange={(e) => {
+          const value = e.target.value,
+            cursor = e.target.selectionStart;
+          F(value);
+          const match = value.slice(0, cursor).match(/(?:^|\s)@([^\s@]*)$/);
+          setMention(
+            match
+              ? {
+                  start: cursor - match[1].length - 1,
+                  end: cursor,
+                  query: match[1],
+                }
+              : null,
+          );
+        }}
+        onPaste={(e) => {
+          const files = Array.from(e.clipboardData.items)
+            .filter((item) => item.type.startsWith("image/"))
+            .map((item) => item.getAsFile())
+            .filter((file): file is File => !!file);
+          if (!files.length) return;
           e.preventDefault();
-          void submit();
+          for (const file of files.slice(0, Math.max(0, 4 - images.length))) {
+            if (
+              file.size > 5 * 1024 * 1024 ||
+              !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+            ) {
+              useApp.setState({
+                error: "Paste PNG, JPEG or WebP images up to 5 MB.",
+              });
+              continue;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === "string")
+                setImages((old) =>
+                  [...old, reader.result as string].slice(0, 4),
+                );
+            };
+            reader.readAsDataURL(file);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && mention) {
+            e.stopPropagation();
+            setMention(null);
+            return;
+          }
+          if (
+            (e.key === "Tab" || e.key === "Enter") &&
+            mention &&
+            suggestions.length
+          ) {
+            e.preventDefault();
+            chooseFile(suggestions[0]);
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+        placeholder={
+          page === "Workflows"
+            ? "Describe the task…"
+            : p.kind === "native"
+              ? "Relay instructions through parent…"
+              : "Message " + p.name + "…"
         }
-      }}
-      placeholder={
-        page === "Workflows"
-          ? "Describe the task…"
-          : p.kind === "native"
-            ? "Relay instructions through parent…"
-            : "Message " + p.name + "…"
-      }
-    />
+      />
+    </div>
   );
   useEffect(() => {
     if (!["Agents", "History", "Skills", "MCP servers"].includes(page)) return;
@@ -498,10 +644,18 @@ function Workspace({
                   onChange={(e) => Q(e.target.value)}
                 />
               )}
-              <button title="Refresh catalog" onClick={refresh}>
-                <RefreshCw />
-              </button>
+              {page !== "Code Review" && (
+                <button title="Refresh catalog" onClick={refresh}>
+                  <RefreshCw />
+                </button>
+              )}
             </section>
+            {page === "Agents" && (
+              <p>
+                Specialists start when you assign them work. Codex can also
+                spawn agents when its instructions and current policy allow it.
+              </p>
+            )}
             {page === "Agents" &&
               c?.agents
                 .filter((a) => match(a.name + " " + a.description))
@@ -591,7 +745,7 @@ function Workspace({
                     Backlog
                   </button>
                   <button
-                    disabled={!text.trim()}
+                    disabled={!text.trim() && !images.length}
                     className="primary"
                     onClick={() => submit()}
                   >
@@ -785,6 +939,7 @@ function Workspace({
                   ))}
               </>
             )}
+            {page === "Code Review" && <CodeReview snap={snap} act={act} />}
             {page === "Approvals" && (
               <>
                 {!s.pending.length && (
@@ -793,6 +948,11 @@ function Workspace({
                 {s.pending.map((a) => (
                   <div className="row" key={a.key}>
                     <b>{owner(a.id)}</b>
+                    {a.files && (
+                      <button onClick={() => P("Code Review")}>
+                        Review side by side
+                      </button>
+                    )}
                     <pre>{a.action}</pre>
                     {a.questions?.map((q) => (
                       <p key={q.id}>
@@ -836,6 +996,31 @@ function Workspace({
             )}
             {page === "Settings" && (
               <>
+                <label>Permissions per project</label>
+                <section>
+                  <select
+                    aria-label="Project permissions"
+                    value={s.fullAccess ? "full" : "default"}
+                    onChange={(e) =>
+                      act({
+                        op: "permissions",
+                        fullAccess: e.target.value === "full",
+                      })
+                    }
+                  >
+                    <option value="default">Codex defaults</option>
+                    <option value="full">
+                      Full access without approval prompts
+                    </option>
+                  </select>
+                </section>
+                <p>
+                  Full access allows editable Codex sessions to run commands and
+                  access files and network without approval prompts. Applies
+                  when a session starts or reconnects; existing sessions and the
+                  separate CLI keep their current settings. Read-only workers
+                  remain restricted. External policies may still apply.
+                </p>
                 <label>Scheduling per project</label>
                 <section>
                   Max sessions
@@ -926,7 +1111,7 @@ function Workspace({
           </article>
         )}
       </div>
-      <aside>
+      <aside ref={inspector}>
         <div className="v" onPointerDown={resize("x")} />
         <label>Inspector</label>
         <section>
@@ -965,6 +1150,9 @@ function Workspace({
             Needs {s.jobs.find((j) => j.id === d)?.text.slice(0, 48)}
           </small>
         ))}
+        {p.kind !== "main" && (
+          <Pipeline key={p.id + "/" + p.started} person={p} events={s.events} />
+        )}
         <dl>
           {Object.entries({
             Model: p.model || "Inherited",
@@ -996,6 +1184,16 @@ function Workspace({
             {breaks.includes(p.id) ? "Return to desk" : "Coffee break"}
           </button>
         )}
+        {p.kind !== "main" && (
+          <button
+            onClick={async () => {
+              const result = await act({ op: "removeSession", id: p.id });
+              if (result !== false) select("main");
+            }}
+          >
+            <X /> Remove session
+          </button>
+        )}
         <label>Sessions · {s.people.length}</label>
         {s.people.map((a) => (
           <button
@@ -1011,20 +1209,21 @@ function Workspace({
             <small>{a.kind}</small>
           </button>
         ))}
-        <label>Recent activity</label>
-        {list
-          .filter((e) => e.text)
-          .slice(-4)
-          .reverse()
-          .map((e) => (
-            <button
-              className="recent"
-              key={e.seq}
-              onClick={() => T(e.type === "file" ? "Files" : "Activity")}
-            >
-              {e.type} · {e.text?.slice(0, 80)}
-            </button>
-          ))}
+        {p.kind === "main" && <label>Recent activity</label>}
+        {p.kind === "main" &&
+          list
+            .filter((e) => e.text)
+            .slice(-4)
+            .reverse()
+            .map((e) => (
+              <button
+                className="recent"
+                key={e.seq}
+                onClick={() => T(e.type === "file" ? "Files" : "Activity")}
+              >
+                {e.type} · {e.text?.slice(0, 80)}
+              </button>
+            ))}
       </aside>
       <footer>
         <div className="h" onPointerDown={resize("y")} />
@@ -1037,6 +1236,7 @@ function Workspace({
             "Files",
             "Tests",
             "Git",
+            "Preview",
             "CLI",
           ].map((t) => (
             <button
@@ -1045,8 +1245,7 @@ function Workspace({
               onClick={() => {
                 T(t);
                 Q("");
-                if (t === "CLI") H(Math.max(h, 390));
-                if (t === "Git") void act({ op: "diff" });
+                if (t === "CLI" || t === "Preview") H(Math.max(h, 390));
               }}
             >
               {t}
@@ -1097,11 +1296,16 @@ function Workspace({
           visible={tab === "CLI"}
           running={!!snap.cli}
         />
-        <div ref={log} className="log" hidden={tab === "CLI"}>
+        <Preview visible={tab === "Preview"} />
+        <div
+          ref={log}
+          className="log"
+          hidden={tab === "CLI" || tab === "Preview"}
+        >
           {tab === "Git" ? (
             <>
               <div className="warn">{snap.conflicts?.join("\n")}</div>
-              <pre>{git}</pre>
+              <LiveChanges cwd={s.cwd} />
             </>
           ) : items.length ? (
             items.slice(-160).map((e) => (
@@ -1129,7 +1333,7 @@ function Workspace({
             {!p.thread && page !== "Settings" && models}
             <button
               title="Send"
-              disabled={!text.trim()}
+              disabled={!text.trim() && !images.length}
               className="primary"
               onClick={() => submit()}
             >

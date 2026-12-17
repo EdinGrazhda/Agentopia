@@ -707,8 +707,9 @@ function dynamicDraw(
 }
 function makeCanvas(w: number, h: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = w * 3;
+  canvas.height = h * 3;
+  canvas.getContext("2d")?.scale(3, 3);
   return canvas;
 }
 
@@ -768,6 +769,7 @@ export default function Office(props: Settings) {
             width: WIDTH,
             height: HEIGHT,
             antialias: false,
+            resolution: 3,
             autoStart: false,
             preference: "webgl",
             background: "#101924",
@@ -786,7 +788,11 @@ export default function Office(props: Settings) {
         const layerTexture = new Texture({
           source: new CanvasSource({ resource: layer, scaleMode: "nearest" }),
         });
-        app.stage.addChild(new Sprite(mapTexture), new Sprite(layerTexture));
+        const mapSprite = new Sprite(mapTexture);
+        const layerSprite = new Sprite(layerTexture);
+        mapSprite.width = layerSprite.width = WIDTH;
+        mapSprite.height = layerSprite.height = HEIGHT;
+        app.stage.addChild(mapSprite, layerSprite);
         node.append(app.canvas);
         map.remove();
         layer.remove();

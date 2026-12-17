@@ -2,6 +2,7 @@ import type { Person, Update, Approval, Catalog } from "./types";
 export interface Job {
   id: string;
   text: string;
+  images?: string[];
   stage: string;
   role: string;
   deps: string[];
@@ -29,16 +30,19 @@ export type OfficeState = {
   routes?: Record<string, { model: string; effort: string }>;
   cwd: string;
   people: Member[];
+  hiddenPeople?: string[];
   jobs: Job[];
   events: Entry[];
   seq: number;
   pending: (Approval & { id: string })[];
   limit: number;
+  fullAccess?: boolean;
   paused: boolean;
   templates: string[];
   budget: number;
 };
 export type Snapshot = {
+  autoAccept?: boolean;
   conflicts?: string[];
   cli?: boolean;
   state?: OfficeState;
@@ -99,6 +103,42 @@ export function ready(s: OfficeState) {
           (!!j.owner && k.owner === j.owner) || (!j.readOnly && !k.readOnly),
       ),
   );
+}
+export function removeSession(s: OfficeState, id: string) {
+  const person = s.people.find((p) => p.id === id);
+  if (!person || person.kind === "main")
+    throw Error("The main session cannot be removed.");
+  if (
+    ![
+      "available",
+      "idle",
+      "completed",
+      "interrupted",
+      "error",
+      "offline",
+    ].includes(person.status) ||
+    s.pending.some((a) => a.id === id) ||
+    s.jobs.some(
+      (j) =>
+        j.owner === id &&
+        ["Backlog", "Ready", "Assigned", "In progress", "Waiting"].includes(
+          j.stage,
+        ),
+    )
+  )
+    throw Error(
+      "Finish or clear this agent's tasks and approvals before removing it.",
+    );
+  if (s.people.some((p) => p.parent === id))
+    throw Error("Remove this agent's child sessions first.");
+  s.people = s.people.filter((p) => p.id !== id);
+  s.hiddenPeople = [
+    ...new Set([
+      ...(s.hiddenPeople || []),
+      id,
+      ...(person.thread ? [person.thread] : []),
+    ]),
+  ];
 }
 export const clean = (t: string) =>
   t
@@ -225,6 +265,8 @@ export function apply(s: OfficeState, u: Update) {
     type: u.type,
     status: u.status,
     item: u.item,
+    exitCode: u.exitCode,
+    aggregated: u.aggregated,
     turn: u.turn,
     text,
     job: j?.id,

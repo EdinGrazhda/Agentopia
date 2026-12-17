@@ -19,7 +19,7 @@ Download the Debian package from the private GitHub release. Choose one installa
 - System installation with APT from the download directory
 
   ```sh
-  sudo apt install ./agentopia_0.1.0_amd64.deb
+  sudo apt install ./agentopia_0.2.0_amd64.deb
   ```
 
 - Per-user installation from this checkout with the package in release/
@@ -38,6 +38,26 @@ The per-user installer extracts a version into ~/.local/share/agentopia and regi
 4. Select a sprite, its assigned desk, or the focus list. Native replies go through the parent. An independent worker accepts its own messages. **Interrupt** targets a running managed turn.
 5. Inspect **Approvals** before granting any request. A declined operation can still be followed by a successfully completed conversation. Read the report, test output and diff before accepting work.
 6. Drag the horizontal and vertical dividers to resize the conversation and inspector. Drag the office to pan, double-click to center, or use the scale buttons. Coffee breaks are a user-selected idle pose. New activity takes precedence.
+
+## Subagent work pipeline
+
+Click a subagent or worker in the office to see **Work pipeline** in the right inspector. The current status appears above the five most recent steps. Expand a step to read the recorded command, output, file paths or message. Nonzero exit codes and errors are highlighted. Use **Show all** to see older steps from the latest turn. The timeline uses the project's rolling event history, so older steps can expire and some restored activity may appear as thread history.
+
+## Code Review
+
+Open **Code Review** in the sidebar to compare old and new lines. Green (+) marks additions, amber (~) pairs modified lines and red (−) marks removals. Each section has its own **Accept All** and **Reject All**.
+
+- **Pending file requests** shows edits that Codex has paused for approval. Accept lets Codex apply a request. Reject declines it. Codex makes one decision per request, which can include multiple files. Approved operations can still fail. Check the resulting changes. Your session permissions determine which edits require approval. Changes already allowed by those permissions can go directly to disk.
+- **Auto-Accept** starts off. Enable it only for trusted work. Until Agentopia restarts, it approves future eligible file requests in that project, including deletions, even while viewing another project. It leaves command and permission requests alone. Read-only workers, incomplete or redacted operations, access grants, and paths outside the project or through symbolic links are excluded.
+- **Unstaged Git changes** compares tracked working files with the Git index. Use **Refresh diff** to pick up external edits. Accept stages a diff block. **Reject discards that block from disk, including edits you made yourself.** Bulk rejection of multiple blocks asks for confirmation. These actions do not commit or push. Auto-Accept never stages files. Untracked files, binary changes and unsupported patches are excluded. Diffs larger than 4 MB are unavailable.
+
+## Live changes
+
+Open **Git** in the bottom panel to see uncommitted changes across the repository. It checks every two seconds while open. New untracked files appear by name. Stage them to include their contents in the diff.
+
+The other **Git** views refresh every 10 seconds while open. **Commits** shows the latest 60 commits across all refs, including author, local time and branch or tag labels. **Branches** marks the current branch and shows upstream tracking status. **Pushes** lists up to 40 remote branch updates recorded as pushes in this checkout’s reflog. A single push can update several branches. Expired records and pushes made elsewhere may be missing. These views are read-only and use local Git data. Fetch separately to update remote tracking information.
+
+For a web project, start its development server and open **Preview**. Enter the local address (for example, `http://localhost:5173`) and click **Open preview**. The page updates automatically if the server supports live reload. Otherwise use the reload button. The server must allow embedding. Drag the divider above the tabs to resize the preview.
 
 ## Parallel work
 

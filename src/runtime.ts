@@ -1,3 +1,5 @@
+import { lstatSync, realpathSync } from "node:fs";
+import { resolve, relative, isAbsolute } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -307,7 +309,7 @@ export class Runtime {
       );
     });
     this.ready = this.raw(proc, "initialize", {
-      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.1.0" },
+      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.0" },
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,
@@ -527,6 +529,7 @@ export class Runtime {
       role?: string;
       resume?: string;
       readOnly?: boolean;
+      fullAccess?: boolean;
     } = {},
   ) {
     const role = options.role
@@ -540,7 +543,13 @@ export class Runtime {
       cwd: this.cwd,
       model: options.model ?? role?.model,
       config: effort ? { model_reasoning_effort: effort } : undefined,
-      sandbox: readOnly ? ("read-only" as const) : undefined,
+      sandbox: readOnly
+        ? ("read-only" as const)
+        : options.fullAccess
+          ? ("danger-full-access" as const)
+          : undefined,
+      approvalPolicy:
+        !readOnly && options.fullAccess ? ("never" as const) : undefined,
     };
     if (options.resume) {
       const { thread } = await this.rpc<ThreadReadResponse, "thread/read">(
@@ -608,7 +617,13 @@ export class Runtime {
     return result.thread.id;
   }
 
-  async send(id: string, text: string, effort?: string, model?: string) {
+  async send(
+    id: string,
+    text: string,
+    effort?: string,
+    model?: string,
+    images: string[] = [],
+  ) {
     const state = this.managed.get(id);
     if (!state)
       throw new Error(
@@ -623,7 +638,10 @@ export class Runtime {
         "Codex is already accepting an instruction for this conversation.",
       );
     state.submitting = true;
-    const input: UserInput[] = [{ type: "text", text, text_elements: [] }];
+    const input: UserInput[] = [
+      { type: "text", text, text_elements: [] },
+      ...images.map((path): UserInput => ({ type: "localImage", path })),
+    ];
     try {
       if (state.active) {
         await this.rpc("turn/steer", {
@@ -804,15 +822,24 @@ export class Runtime {
                 : "executing commands",
           );
         else {
-          if (item.aggregatedOutput) publish("output", item.aggregatedOutput);
-          publish(
-            testing ? "test" : "tool",
-            item.command +
+          if (item.aggregatedOutput)
+            this.publish({
+              ...base,
+              type: "output",
+              text: item.aggregatedOutput,
+              aggregated: true,
+            });
+          this.publish({
+            ...base,
+            type: testing ? "test" : "tool",
+            exitCode: item.exitCode ?? undefined,
+            text:
+              item.command +
               " · " +
               item.status +
               (item.exitCode === null ? "" : " · exit " + item.exitCode),
-            "thinking",
-          );
+            status: "thinking",
+          });
         }
         break;
       }
@@ -1144,6 +1171,37 @@ export class Runtime {
     return true;
   }
 
+  autoAccept = false;
+
+  private projectFile(path: string) {
+    if (!path || typeof path !== "string") return false;
+    const rel = relative(this.cwd, resolve(this.cwd, path));
+    if (
+      !rel ||
+      isAbsolute(rel) ||
+      rel.split("/").some((part) => part === ".." || part === ".git") ||
+      path.split("/").includes("..")
+    )
+      return false;
+    try {
+      if (realpathSync(this.cwd) !== this.cwd) return false;
+      let dir = this.cwd;
+      for (const part of rel.split("/")) {
+        dir = join(dir, part);
+        const stat = lstatSync(dir, { throwIfNoEntry: false });
+        if (!stat) break;
+        if (
+          stat.isSymbolicLink() ||
+          (!stat.isDirectory() && (!stat.isFile() || stat.nlink > 1))
+        )
+          return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private operation(request: ApprovalRequest) {
     switch (request.method) {
       case "item/commandExecution/requestApproval": {
@@ -1249,6 +1307,13 @@ export class Runtime {
     this.approvals.set(key, request);
     if (operation && operation === details)
       this.displayedOperations.set(key, operation);
+    const files =
+      request.method === "item/fileChange/requestApproval"
+        ? this.displayedOperations.has(key)
+          ? this.patches.get(threadId + ":" + request.params.itemId)
+          : []
+        : undefined;
+    const canAccept = !!files?.length && !this.readOnly(threadId);
     this.publish({
       id: threadId,
       type: "approval",
@@ -1257,6 +1322,8 @@ export class Runtime {
       approval: {
         key,
         action,
+        files,
+        canAccept,
         questions:
           request.method === "item/tool/requestUserInput"
             ? request.params.questions.map((q) => ({
@@ -1267,6 +1334,25 @@ export class Runtime {
             : undefined,
       },
     });
+    if (
+      this.autoAccept &&
+      canAccept &&
+      files?.every(
+        (file) =>
+          this.projectFile(file.path) &&
+          (file.kind.type !== "update" ||
+            file.kind.move_path === null ||
+            this.projectFile(file.kind.move_path)),
+      )
+    ) {
+      void this.answer(key, true).catch(() =>
+        this.publish({
+          id: threadId,
+          type: "notice",
+          text: "Automatic file approval failed. Check pending requests.",
+        }),
+      );
+    }
   }
 
   private resolveApproval(requestId: RequestId, threadId: string) {

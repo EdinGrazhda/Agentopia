@@ -1,5 +1,6 @@
+import { reviewGit } from "./gitReview";
 import { launchCli } from "./pty";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from "electron";
 import { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -11,6 +12,8 @@ import {
   statSync,
   existsSync,
   mkdirSync,
+  readdirSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -24,6 +27,7 @@ import {
   apply,
   ready,
   running,
+  removeSession,
   clean,
   type OfficeState,
   type Member,
@@ -75,6 +79,7 @@ function snapshot(): Snapshot {
         )
       : [],
     cli: !!current?.cli,
+    autoAccept: current?.runtime.autoAccept,
     state: current?.s,
     catalog: current?.catalog,
     info: current?.info || "",
@@ -163,6 +168,11 @@ class Project {
     this.changed();
   }
   receive(u: Update) {
+    if (
+      this.s.hiddenPeople?.includes(u.id) ||
+      (u.child?.id && this.s.hiddenPeople?.includes(u.child.id))
+    )
+      return;
     const resolveId = (id: string) =>
       this.s.people.find((p) => p.thread === id)?.id || id;
     const id = resolveId(u.id);
@@ -189,6 +199,7 @@ class Project {
       effort: j?.effort,
       role: p.kind === "worker" ? p.role : undefined,
       readOnly: p.readOnly,
+      fullAccess: this.s.fullAccess,
     });
     p.thread = thread;
     this.attached.add(thread);
@@ -235,7 +246,7 @@ class Project {
       });
       this.save();
       this.changed();
-      await this.runtime.send(id, j.text, j.effort, j.model);
+      await this.runtime.send(id, j.text, j.effort, j.model, j.images);
     } catch (e) {
       if (p.thread) this.attached.delete(p.thread);
       this.receive({
@@ -311,29 +322,110 @@ class Project {
       case "refresh":
         await this.scan();
         break;
-      case "diff":
-        await Promise.all([...projects.values()].map((p) => p.status()));
-        if (this.changes !== "Git unavailable")
-          this.changes +=
-            "\n" +
-            clean(
-              await git(
-                this.cwd,
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "HEAD",
-              ).catch(() =>
-                git(
-                  this.cwd,
-                  "diff",
-                  "--no-ext-diff",
-                  "--no-textconv",
-                  "--cached",
-                ),
-              ),
-            );
+      case "commits":
+      case "branches":
+      case "pushes": {
+        const read = (...args: string[]) => git(this.cwd, ...args);
+        const branch = (
+          await read(
+            "status",
+            "--short",
+            "--branch",
+            "--untracked-files=no",
+          ).then((output) => output.split("\n")[0])
+        ).replace(/^## /, "");
+        const result = { branch: clean(branch), rows: [] as string[][] };
+        if (a.op === "commits") {
+          const log = await read(
+            "log",
+            "--all",
+            "--max-count=60",
+            "--date-order",
+            "--no-color",
+            "--no-show-signature",
+            "--format=%h%x09%s%x09%an%x09%ad%x09%D",
+            "--date=format-local:%Y-%m-%d %H:%M",
+          );
+          result.rows = log
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => line.split("\t").map(clean));
+        } else if (a.op === "branches") {
+          const refs = await read(
+            "for-each-ref",
+            "--sort=refname",
+            "--sort=-HEAD",
+            "--format=%(HEAD)%09%(refname:short)%09%(objectname:short)%09%(upstream:short)%09%(upstream:track)%09%(refname)",
+            "refs/heads",
+            "refs/remotes",
+          );
+          result.rows = refs
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => line.split("\t").map(clean));
+        } else {
+          const log = await read(
+            "reflog",
+            "show",
+            "--all",
+            "--max-count=40",
+            "--grep-reflog=^update by push$",
+            "--date=format-local:%Y-%m-%d %H:%M",
+            "--format=%h%x09%gD%x09%s",
+            "--no-color",
+            "--no-show-signature",
+          );
+          for (const line of log.split("\n")) {
+            const [hash, selector, subject] = line.split("\t");
+            const match = selector?.match(/^refs\/remotes\/(.+)@\{(.+)\}$/);
+            if (match)
+              result.rows.push([hash, match[1], match[2], subject].map(clean));
+          }
+        }
+        return result;
+      }
+      case "autoAccept":
+        this.runtime.autoAccept = a.enabled;
         break;
+      case "reviewGit":
+        return reviewGit(this.cwd);
+      case "reviewDecision":
+        await reviewGit(this.cwd, a);
+        await this.status();
+        return true;
+      case "diff": {
+        const status = await git(this.cwd, "status", "--short", "--branch")
+          .then(clean)
+          .catch(() => "Git unavailable");
+        if (status !== this.changes)
+          await Promise.all([...projects.values()].map((p) => p.status()));
+        if (status === "Git unavailable") return status;
+        const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+        const hasHead = await git(
+          this.cwd,
+          "rev-parse",
+          "--verify",
+          "HEAD",
+        ).then(
+          () => true,
+          () => false,
+        );
+        try {
+          const patch = hasHead
+            ? await git(this.cwd, ...args, "HEAD", "--")
+            : (await git(this.cwd, ...args, "--cached")) +
+              (await git(this.cwd, ...args));
+          return (
+            status +
+            (patch.length > 24000
+              ? "\nShowing the end of a large diff.\n"
+              : "\n") +
+            clean(patch)
+          );
+        } catch {
+          return status + "\nCould not load the diff. It may exceed 1 MB.";
+        }
+      }
       case "pause":
         s.paused = !s.paused;
         break;
@@ -352,6 +444,9 @@ class Project {
         else delete s.routes[a.category];
         break;
       }
+      case "permissions":
+        s.fullAccess = a.fullAccess;
+        break;
       case "limit":
         s.limit = a.limit;
         s.budget = a.budget;
@@ -387,6 +482,9 @@ class Project {
         this.changed();
         return p.id;
       }
+      case "removeSession":
+        removeSession(s, a.id);
+        break;
       case "interrupt":
         if (person?.thread) await this.runtime.interrupt(person.thread);
         break;
@@ -414,10 +512,40 @@ class Project {
           job.turn = undefined;
         }
         break;
+      case "files": {
+        const query = a.query.toLowerCase();
+        const found: string[] = [];
+        const dirs = [""];
+        let visited = 0;
+        while (dirs.length && visited < 20000) {
+          const dir = dirs.shift()!;
+          let entries;
+          try {
+            entries = readdirSync(join(this.cwd, dir), { withFileTypes: true });
+          } catch {
+            continue;
+          }
+          for (const entry of entries) {
+            if (++visited > 20000) break;
+            if (
+              entry.name.startsWith(".") ||
+              ["node_modules", "dist", "vendor", "build"].includes(entry.name)
+            )
+              continue;
+            const path = dir ? `${dir}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) dirs.push(path);
+            else if (entry.isFile() && path.toLowerCase().includes(query))
+              found.push(path);
+          }
+        }
+        return found
+          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+          .slice(0, 30);
+      }
       case "send": {
         checkRole(a.role);
         if (
-          !a.text.trim() ||
+          (!a.text.trim() && !a.images?.length) ||
           a.deps.some((id) => !s.jobs.some((j) => j.id === id))
         )
           throw Error("Invalid task");
@@ -432,7 +560,18 @@ class Project {
           throw Error("Unsupported model or effort");
         let p = a.role ? undefined : person;
         if (!p && !a.role) throw Error("Select a conversation");
-        let text = a.text;
+        let text = a.text || "Please review the attached image.";
+        const images = (a.images || []).map((data) => {
+          const image = nativeImage.createFromBuffer(
+            Buffer.from(data.slice(data.indexOf(",") + 1), "base64"),
+          );
+          if (image.isEmpty()) throw Error("Could not read the pasted image");
+          const folder = join(app.getPath("userData"), "attachments");
+          mkdirSync(folder, { recursive: true, mode: 0o700 });
+          const path = join(folder, randomUUID() + ".png");
+          writeFileSync(path, image.toPNG(), { mode: 0o600, flag: "wx" });
+          return path;
+        });
         if (p?.kind === "native") {
           text =
             "Use native followup_task to send the text below to agent " +
@@ -454,13 +593,14 @@ class Project {
           !a.backlog &&
           !a.deps.length
         ) {
-          await this.runtime.send(p.thread, text);
+          await this.runtime.send(p.thread, text, undefined, undefined, images);
           apply(s, { id: p.id, type: "user", text });
           break;
         }
         s.jobs.push({
           id: randomUUID(),
           text,
+          images,
           role: a.role,
           owner: p?.id,
           stage: a.backlog ? "Backlog" : "Ready",
@@ -595,9 +735,21 @@ if (primary)
       }
       if (!current || a.cwd !== current.cwd) throw Error("Project changed");
       if (
-        ["worktree", "diff", "startCli", "refresh", "resume", "send"].includes(
-          a.op,
-        ) &&
+        [
+          "worktree",
+          "reviewGit",
+          "reviewDecision",
+          "autoAccept",
+          "diff",
+          "commits",
+          "branches",
+          "pushes",
+          "startCli",
+          "refresh",
+          "resume",
+          "send",
+          "files",
+        ].includes(a.op) &&
         realpathSync(current.cwd) !== current.cwd
       )
         throw Error("Project path changed");

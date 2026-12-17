@@ -28,6 +28,8 @@ export type Update = {
   status?: string;
   turn?: string;
   item?: string;
+  exitCode?: number;
+  aggregated?: boolean;
   child?: Partial<Person>;
   model?: string;
   effort?: string;
@@ -37,6 +39,8 @@ export type Update = {
 export type Approval = {
   key: string;
   action: string;
+  files?: import("../protocol/v2/FileUpdateChange").FileUpdateChange[];
+  canAccept?: boolean;
   questions?: { id: string; question: string; options?: string[] }[];
 };
 export type Catalog = {

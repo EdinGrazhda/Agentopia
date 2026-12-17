@@ -49,14 +49,21 @@ readline.on('line', line => {
   switch (method) {
     case 'initialize': respond({}); break;
     case 'thread/start':
-      respond({thread:{id:parent}, model: 'fixture-model', reasoningEffort:'medium'}); break;
+      respond({thread:{id:parent}, model: JSON.stringify({sandbox: params.sandbox, approvalPolicy: params.approvalPolicy}), reasoningEffort:'medium'}); break;
     case 'thread/read':
       respond({thread:{id:params.threadId, cwd: params.threadId === 'foreign-thread' ? '/' : process.cwd(), source:'appServer'}});
       break;
     case 'turn/start':
+      if (params.input[0].text === 'Check image' && !params.input.some(item => item.type === 'localImage' && item.path === '/tmp/example.png')) { send({id,error:{message:'Missing image input'}}); break; }
       if (params.input[0].text === 'Disconnect fixture') { process.exit(9); }
       respond({turn:{id:turn}});
       event('turn/started', {threadId:parent, turn:{id:turn,status:'inProgress'}});
+      if(params.input[0].text.startsWith('Patch ')){
+        const path=params.input[0].text.slice(6);
+        event('item/started',{threadId:parent,turnId:turn,item:{id:'edit',type:'fileChange',changes:[{path,kind:{type:'add'},diff:'hello'}]}});
+        send({id:'server-approval',method:'item/fileChange/requestApproval',params:{threadId:parent,turnId:turn,itemId:'edit'}});
+        break;
+      }
       event('item/completed', {threadId:parent,turnId:turn,item:{
         id:'collab-tool',type:'collabAgentToolCall',tool:'spawnAgent',prompt:'Check test results',
         receiverThreadIds:[child],agentsStates:{[child]:{status:'running',message:null}}
@@ -106,6 +113,64 @@ describe("Codex stdio runtime", () => {
     await rm(directory, { force: true, recursive: true });
   });
 
+  it("applies full access only to editable sessions", async () => {
+    await runtime.start({ fullAccess: true });
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (event) =>
+            event.model ===
+            JSON.stringify({
+              sandbox: "danger-full-access",
+              approvalPolicy: "never",
+            }),
+        ),
+      ).toBe(true),
+    );
+    events.length = 0;
+    await runtime.start({ fullAccess: true, readOnly: true });
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (event) => event.model === JSON.stringify({ sandbox: "read-only" }),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("auto-accepts a complete local patch only when enabled", async () => {
+    const thread = await runtime.start();
+    expect(runtime.autoAccept).toBe(false);
+    runtime.autoAccept = true;
+    await runtime.send(thread, "Patch example.ts");
+    await vi.waitFor(() =>
+      expect(events.some((e) => e.type === "completed")).toBe(true),
+    );
+    expect(events.find((e) => e.approval)?.approval?.files?.[0].diff).toBe(
+      "hello",
+    );
+  });
+  it.each([
+    ["Patch ../outside.ts", false, true],
+    ["Patch local.ts", true, true],
+    ["Patch local.ts", false, false],
+    ["Run command", false, true],
+  ] as const)(
+    "keeps %s manual (readOnly=%s auto=%s)",
+    async (prompt, readOnly, auto) => {
+      const thread = await runtime.start({ readOnly });
+      runtime.autoAccept = auto;
+      await runtime.send(thread, prompt);
+      const key = await vi.waitFor(() => {
+        const request = events.find((e) => e.approval);
+        expect(request).toBeDefined();
+        return request!.approval!.key;
+      });
+      await runtime.answer(key, false);
+      expect(events.some((e) => e.type === "completed")).toBe(false);
+    },
+  );
+
   it("streams native child output and handles one-time approvals", async () => {
     const thread = await runtime.start();
     await runtime.send(thread, "Run a fixture");
@@ -141,6 +206,15 @@ describe("Codex stdio runtime", () => {
     await expect(runtime.answer(observed.key, true)).rejects.toThrow(
       /already closed/,
     );
+  });
+
+  it("sends pasted images as local image inputs", async () => {
+    const thread = await runtime.start();
+    await expect(
+      runtime.send(thread, "Check image", undefined, undefined, [
+        "/tmp/example.png",
+      ]),
+    ).resolves.toBeUndefined();
   });
 
   it("rejects cross-project resume before loading a thread", async () => {

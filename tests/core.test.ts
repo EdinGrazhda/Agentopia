@@ -1,5 +1,12 @@
 import { it, expect } from "vitest";
-import { ready, clean, apply, initial, restore } from "../src/core";
+import {
+  ready,
+  clean,
+  apply,
+  initial,
+  restore,
+  removeSession,
+} from "../src/core";
 it("serializes writers and gates on review", () => {
   const s = initial("/one");
   const task = {
@@ -131,4 +138,32 @@ it("reports unmerged files and collisions only across related Git worktrees", ()
       { ...own, cwd: "/wt", files: ["b"] },
     ]),
   ).toEqual(["Unmerged · a", "Also changed in /wt · b"]);
+});
+
+it("removes only inactive agent sessions without losing task history", () => {
+  const s = initial("/one");
+  s.people.push({
+    id: "worker",
+    name: "Tester",
+    role: "Tester",
+    kind: "worker",
+    status: "thinking",
+    task: "test",
+  });
+  expect(() => removeSession(s, "main")).toThrow();
+  expect(() => removeSession(s, "worker")).toThrow(/tasks and approvals/);
+  s.people[1].status = "completed";
+  s.jobs.push({
+    id: "job",
+    owner: "worker",
+    text: "test",
+    stage: "Completed",
+    role: "Tester",
+    deps: [],
+    readOnly: false,
+  });
+  removeSession(s, "worker");
+  expect(s.people.map((p) => p.id)).toEqual(["main"]);
+  expect(s.hiddenPeople).toContain("worker");
+  expect(s.jobs[0].text).toBe("test");
 });

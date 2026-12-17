@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -68,6 +68,7 @@ async function waitJobs(count) {
   return s;
 }
 try {
+  writeFileSync(join(dir, "welcome.tsx"), "export default 1;");
   await launch();
   const first = await snap();
   assert.equal(first.state.cwd, dir);
@@ -84,9 +85,32 @@ try {
         typeof window.process === "undefined",
     ),
   );
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  await prompt.fill("Please inspect @wel");
+  await page.getByRole("option", { name: "welcome.tsx" }).click();
+  assert.equal(await prompt.inputValue(), "Please inspect @welcome.tsx ");
+  await prompt.evaluate((el) => {
+    const bytes = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=",
+      ),
+      (c) => c.charCodeAt(0),
+    );
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], "clip.png", { type: "image/png" }));
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+    );
+  });
+  await page.getByAltText("Pasted image 1").waitFor();
+  await page.getByLabel("Remove image 1").click();
+  await prompt.fill("");
   await page.screenshot({ path: "/tmp/agentopia-start.png" });
   await page.locator("nav").getByText("Agents", { exact: true }).click();
   await page.locator(".row").first().waitFor();
+  await page.getByRole("button", { name: "Add read-only" }).first().click();
+  await page.getByRole("button", { name: "Remove session" }).click();
+  await until(({ state }) => state.people.length === 1);
   await page.locator("nav").getByText("Office", { exact: true }).click();
   if (live) {
     await send(
