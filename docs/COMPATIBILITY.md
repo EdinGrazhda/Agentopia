@@ -1,0 +1,17 @@
+# Compatibility report
+
+Test host on 17 December 2026 was Zorin OS 18.2 amd64 with Codex CLI 0.178.0, Electron 45.8.0 and Node 26.13.0 for development. This is a tested initial release. Other CLI protocol revisions and Linux architectures have not been qualified.
+
+## Discovery and control
+
+The inspected Codex home contained config.toml, AGENTS.md, agents, skills, sessions, plugins and a Superpowers installation. The local query found 23 global role files, four configured MCP names and nine visible models. The final packaged live run returned 64 skills. Results vary with the project and account. The UI uses reported metadata, never MCP launch arguments or credentials.
+
+- Agentopia observes its own App Server sessions. It lists recent same-folder Codex threads and can resume inactive compatible threads. It does not take over unrelated live terminals or parse session logs. History is bounded to the first 50 server threads and up to 60 recent items per resumed thread.
+- Global TOML role names, instructions, model, effort and read-only restrictions are supported. Independent worker sessions do not reproduce every role-specific Codex setting. Project-local role files are not elevated to developer instructions by the app. Native delegation follows the installed runtime's trust and availability decisions.
+- Native subagents accept a visible parent relay. They do not have a dedicated PTY. A parent may decline or fail to reach an expired child. The independent CLI is a separate process per open project, with its own prompts and history. Terminal screen contents are not an App Server event source.
+- Ordinary command and patch requests support one-time decisions when fully displayable. Permission requests are turn scoped. Unsupported, altered, oversized, redacted and root-grant operations cannot be approved through the UI. Use the appropriate Codex client for secure input or MCP elicitation.
+- Model presets are manual per project. Available values come from the current model catalog. Tokens are cumulative when reported. A threshold pauses new scheduled jobs, without limiting native descendants, the standalone CLI or an in-flight turn. Account balances and productivity scores are not inferred.
+- Collaboration poses follow explicit wait items with identifiable participants. Some installed protocol events omit prompt text, final child messages or participant IDs. No dialogue or tasks are created to fill in missing information. Project tasks track submitted turns. Codex plan text remains in the feed.
+- The office has 18 department desks and bounded waiting spaces. Additional sessions remain reachable through the session list. Completed employees settle into idle poses while their last result remains inspectable. The overview summarizes projects open in this application process.
+- Workflow templates are saved prompts with per-task dependency selection. Review is an explicit human checkpoint. Worktrees start at HEAD. Conflict hints cover changed paths among open checkouts sharing a Git directory, plus unmerged index entries. They do not cover arbitrary external processes, native subagent races, semantic conflicts or committed branch divergence. Inspect and integrate changes manually.
+- The current distribution is an unsigned Debian package. The per-user extraction and app launcher were tested. A system-wide APT install and other operating systems were not tested.

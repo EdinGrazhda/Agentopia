@@ -53,3 +53,30 @@ it("connects every reserved desk to reception", () => {
     }
   }
 });
+import { positions } from "../src/Office";
+it("reserves shared room seats and prioritizes working agents", () => {
+  const idle = {
+    id: "a",
+    kind: "worker" as const,
+    role: "backend",
+    task: "",
+    name: "A",
+    status: "available",
+  };
+  const people = [
+    idle,
+    { ...idle, id: "b" },
+    { ...idle, id: "c", status: "thinking" },
+    { ...idle, id: "d", meeting: "call" },
+    { ...idle, id: "e", meeting: "call" },
+    { ...idle, id: "f", coffee: true },
+  ];
+  const places = positions(people);
+  expect(places.get("c")).toEqual({ x: 28, y: 10 });
+  expect(places.get("f")?.y).toBe(34);
+  expect(
+    new Set(Array.from(places.values(), (v) => JSON.stringify(v))).size,
+  ).toBe(people.length);
+  for (const point of places.values())
+    expect(findPath({ x: 29, y: 18 }, point, walkable).at(-1)).toEqual(point);
+});

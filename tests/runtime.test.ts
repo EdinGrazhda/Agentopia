@@ -114,7 +114,7 @@ describe("Codex stdio runtime", () => {
         (event) => event.type === "approval",
       )?.approval;
       expect(approval?.action).toContain("printf verified");
- expect(approval?.action).toContain("/sandbox");
+      expect(approval?.action).toContain("/sandbox");
       return approval!;
     });
     expect(events).toContainEqual(

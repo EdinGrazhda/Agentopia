@@ -14,7 +14,7 @@ import type { ThreadResumeResponse } from "../protocol/v2/ThreadResumeResponse";
 import type { ThreadReadResponse } from "../protocol/v2/ThreadReadResponse";
 import type { ThreadListResponse } from "../protocol/v2/ThreadListResponse";
 import type { ThreadItemsListResponse } from "../protocol/v2/ThreadItemsListResponse";
-import type { ThreadTurnsListResponse } from "../protocol/v2/ThreadTurnsListResponse";
+
 import type { TurnStartResponse } from "../protocol/v2/TurnStartResponse";
 import type { ModelListResponse } from "../protocol/v2/ModelListResponse";
 import type { SkillsListResponse } from "../protocol/v2/SkillsListResponse";
@@ -139,12 +139,17 @@ async function definitions(roots: string[]) {
   const roles = new Map<string, Role>();
   for (const root of roots) {
     const directory = join(root, "agents");
-    if (await realpath(directory).catch(()=>null)!==directory) continue;
+    if ((await realpath(directory).catch(() => null)) !== directory) continue;
     const files = (await readdir(directory).catch(() => [])).filter((name) =>
       name.endsWith(".toml"),
     );
     const configs = await Promise.all(
-      files.map(async file => {const path=join(directory,file);return (await realpath(path).catch(()=>null))===path ? toml(path) : Object.create(null) as Record<string,unknown>}),
+      files.map(async (file) => {
+        const path = join(directory, file);
+        return (await realpath(path).catch(() => null)) === path
+          ? toml(path)
+          : (Object.create(null) as Record<string, unknown>);
+      }),
     );
     for (const config of configs) {
       const name = str(config.name);
@@ -456,7 +461,8 @@ export class Runtime {
       this.rpc<ModelListResponse, "model/list">("model/list", { limit: 100 }),
       this.rpc<ThreadListResponse, "thread/list">("thread/list", {
         cwd: this.cwd,
-        currentAccountOnly:true, limit: 50,
+        currentAccountOnly: true,
+        limit: 50,
       }),
     ]);
     if (mcp.status === "fulfilled") {
@@ -547,7 +553,10 @@ export class Runtime {
         throw new Error(
           "This conversation belongs to another project directory.",
         );
-      if (thread.status?.type === "active") throw new Error("Thread is active in another session. Wait for it to finish before resuming.");
+      if (thread.status?.type === "active")
+        throw new Error(
+          "Thread is active in another session. Wait for it to finish before resuming.",
+        );
       if (sourceParent(thread))
         throw new Error(
           "Native subagent conversations are read-only. Relay instructions via the parent.",
@@ -566,14 +575,13 @@ export class Runtime {
         throw error;
       });
       if (result.thread.status.type === "active") {
-        this.managed.delete(result.thread.id)
-        throw Error("Cannot attach while an external turn is active.")
+        this.managed.delete(result.thread.id);
+        throw Error("Cannot attach while an external turn is active.");
       }
       this.publish({
         id: result.thread.id,
         type: "status",
-        status:
-          runtimeStatus(result.thread.status.type),
+        status: runtimeStatus(result.thread.status.type),
         model: result.model,
         effort: result.reasoningEffort ?? undefined,
       });
@@ -600,7 +608,7 @@ export class Runtime {
     return result.thread.id;
   }
 
-  async send(id: string, text: string, effort?: string,model?:string) {
+  async send(id: string, text: string, effort?: string, model?: string) {
     const state = this.managed.get(id);
     if (!state)
       throw new Error(
@@ -626,7 +634,8 @@ export class Runtime {
       } else {
         await this.rpc<TurnStartResponse, "turn/start">("turn/start", {
           threadId: id,
-          input,model,
+          input,
+          model,
           effort,
         });
       }
@@ -701,9 +710,10 @@ export class Runtime {
           if (!history) this.item(id, turnId, item, true);
           continue;
         }
-        if(item.type==="userMessage"&&!history){
-          const known=this.children.get(id)
-          if(known && !known.task && known.parent)this.native(id,known.parent,{task:summarize(item)??""})
+        if (item.type === "userMessage" && !history) {
+          const known = this.children.get(id);
+          if (known && !known.task && known.parent)
+            this.native(id, known.parent, { task: summarize(item) ?? "" });
         }
         const summary = summarize(item);
         if (!summary) continue;
@@ -787,7 +797,11 @@ export class Runtime {
           publish(
             "command",
             item.command,
-            testing ? "testing" : /\b(cat|head|tail|rg|less|sed -n)\b/.test(item.command) ? "reading files" : "executing commands",
+            testing
+              ? "testing"
+              : /\b(cat|head|tail|rg|less|sed -n)\b/.test(item.command)
+                ? "reading files"
+                : "executing commands",
           );
         else {
           if (item.aggregatedOutput) publish("output", item.aggregatedOutput);
@@ -852,12 +866,33 @@ export class Runtime {
         publish("message", item.review, "thinking");
         break;
       case "collabAgentToolCall":
-        if (this.once(id,key)){
-          const waiting=item.tool==='wait'
-          const participants=item.receiverThreadIds.length?item.receiverThreadIds:
-             [...this.children.values()].filter(c=>c.parent===id&& !['completed','interrupted','error','offline'].includes(c.status)).map(c=>c.id)
-          this.publish({...base,type:'collaboration',text:[item.tool+(done?' finished':' started'),participants.join(', '),item.prompt].filter(Boolean).join(' · '),
-            participants,meeting:waiting?!done:undefined,status:waiting&&!done?'waiting for another agent':'thinking'})
+        if (this.once(id, key)) {
+          const waiting = item.tool === "wait";
+          const participants = item.receiverThreadIds.length
+            ? item.receiverThreadIds
+            : [...this.children.values()]
+                .filter(
+                  (c) =>
+                    c.parent === id &&
+                    !["completed", "interrupted", "error", "offline"].includes(
+                      c.status,
+                    ),
+                )
+                .map((c) => c.id);
+          this.publish({
+            ...base,
+            type: "collaboration",
+            text: [
+              item.tool + (done ? " finished" : " started"),
+              participants.join(", "),
+              item.prompt,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            participants,
+            meeting: waiting ? !done : undefined,
+            status: waiting && !done ? "waiting for another agent" : "thinking",
+          });
         }
         for (const childId of item.receiverThreadIds) {
           const state = item.agentsStates?.[childId];
@@ -1067,7 +1102,7 @@ export class Runtime {
           id,
           type: willRetry ? "notice" : "error",
           text: error.message,
-          status: willRetry ? undefined : "error",
+          status: willRetry ? undefined : "blocked",
           turn: turnId,
         });
         break;
@@ -1097,32 +1132,46 @@ export class Runtime {
   }
 
   private readOnly(id: string): boolean {
-    const visited = new Set<string>()
-    while(!visited.has(id)){
-      visited.add(id)
-      const root=this.managed.get(id)
-      if(root)return !!root.readOnly
-      const parent=this.children.get(id)?.parent
-      if(!parent)break
-      id=parent
+    const visited = new Set<string>();
+    while (!visited.has(id)) {
+      visited.add(id);
+      const root = this.managed.get(id);
+      if (root) return !!root.readOnly;
+      const parent = this.children.get(id)?.parent;
+      if (!parent) break;
+      id = parent;
     }
-    return true
+    return true;
   }
 
   private operation(request: ApprovalRequest) {
     switch (request.method) {
-      case "item/commandExecution/requestApproval":
-        {
-        const {command,cwd,kind,networkApprovalContext,environmentId}=request.params
-        if(!command&&!networkApprovalContext)return undefined
-        return [JSON.stringify({kind,cwd,networkApprovalContext,environmentId},null,2),command].filter(Boolean).join("\n")
-        }
+      case "item/commandExecution/requestApproval": {
+        const { command, cwd, kind, networkApprovalContext, environmentId } =
+          request.params;
+        if (!command && !networkApprovalContext) return undefined;
+        return [
+          JSON.stringify(
+            { kind, cwd, networkApprovalContext, environmentId },
+            null,
+            2,
+          ),
+          command,
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }
       case "item/fileChange/requestApproval": {
         const patches = this.patches.get(
           request.params.threadId + ":" + request.params.itemId,
         );
-        if(!patches?.length||request.params.grantRoot)return undefined
-        return patches.map(p=>JSON.stringify({path:p.path,kind:p.kind})+"\n"+p.diff).join("\n\n")
+        if (!patches?.length || request.params.grantRoot) return undefined;
+        return patches
+          .map(
+            (p) =>
+              JSON.stringify({ path: p.path, kind: p.kind }) + "\n" + p.diff,
+          )
+          .join("\n\n");
       }
       case "item/permissions/requestApproval":
         return JSON.stringify(request.params.permissions, null, 2);

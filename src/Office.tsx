@@ -55,6 +55,7 @@ export function department(role: string) {
 }
 
 export function motionFor(status: string) {
+  if (status === "coffee") return "coffee";
   if (/approval|blocked/.test(status)) return "hand";
   if (status === "completed") return "celebrate";
   if (/error|fail|interrupted|offline/.test(status)) return "stopped";
@@ -469,7 +470,9 @@ function character(
       ? stride % 2
       : pose === "celebrate"
         ? frame * 2
-        : 0;
+        : pose === "idle"
+          ? Math.floor(time / 1000) % 2
+          : 0;
   const seated = !moving && ["type", "read", "think"].includes(pose);
   const up = direction === "up";
   fill(c, "#181b2988", x - 7, y - 1, 14, 3);
@@ -510,6 +513,12 @@ function character(
   }
   if (pose === "type" && !moving)
     fill(c, "#d4b38b", x + (frame ? -4 : 2), y - 6, 2, 1);
+  if (pose === "coffee" && !moving) {
+    const lift = reduced ? 0 : (Math.floor(time / 1000) % 2) * 3;
+    fill(c, "#f4dbb4", x + 2, y - 8 - lift, 4, 4);
+    fill(c, "#8b5233", x + 2, y - 8 - lift, 4, 1);
+    fill(c, "#f5eddb", x + 6, y - 7 - lift, 1, 2);
+  }
   if (pose === "talk" && !moving)
     fill(c, "#5a3942", x - 1, y - 13, 2 + frame, 1);
   if (pose === "hand" && !moving) fill(c, coat, x - 6, y - 11, 2, 4);
@@ -554,6 +563,8 @@ const waitingSpots = Array.from({ length: 42 }, (_, index) => ({
 export function walkable(x: number, y: number) {
   if (x < 1 || x > 58) return false;
   if (y >= 16 && y <= 19) return true;
+  if (y === 34) return x >= 35 && x <= 48;
+  if (y >= 30 && y < 34) return x === 41 || x === 42;
   const p = center({ x, y });
   const room = rooms.find(
     (candidate) =>
@@ -594,8 +605,13 @@ export function positions(people: Person[]) {
   const assignments = new Map<string, Point>();
   const reserved = new Set<string>();
   let queueIndex = 0;
-  const priority=(p:Person)=>p.kind==='main'?0:/available|idle|offline|completed|interrupted|error/.test(p.status)?2:1
-  for (const person of [...people].sort((a,b)=>priority(a)-priority(b))) {
+  const priority = (p: Person) =>
+    p.kind === "main"
+      ? 0
+      : /available|idle|offline|completed|interrupted|error/.test(p.status)
+        ? 2
+        : 1;
+  for (const person of [...people].sort((a, b) => priority(a) - priority(b))) {
     const name =
       person.kind === "main" ? "orchestrator" : department(person.role);
     const isMeeting = !!person.meeting || motionFor(person.status) === "talk";
@@ -609,10 +625,14 @@ export function positions(people: Person[]) {
       { x: 53, y: 28 },
       { x: 55, y: 28 },
     ];
-    const target =
-      desk ??
-      (isMeeting ? chairs.find((d) => !reserved.has(cell(d))) : undefined) ??
-      waitingSpots[queueIndex++];
+    const coffee = person.coffee && !isMeeting;
+    const target = coffee
+      ? ([44, 46, 43, 47]
+          .map((x) => ({ x, y: 34 }))
+          .find((d) => !reserved.has(cell(d))) ?? waitingSpots[queueIndex++])
+      : (desk ??
+        (isMeeting ? chairs.find((d) => !reserved.has(cell(d))) : undefined) ??
+        waitingSpots[queueIndex++]);
     if (!target) continue;
     reserved.add(cell(target));
     assignments.set(person.id, target);
@@ -620,7 +640,7 @@ export function positions(people: Person[]) {
   return assignments;
 }
 function agentTag(c: Paint, v: Visitor, selected: boolean) {
-  const waiting = /approval|blocked/.test(v.person.status);
+  const waiting = /approval|blocked|error/.test(v.person.status);
   const label = v.person.kind === "main" ? "Codex" : v.person.name.slice(0, 18);
   const labelWidth = label.length * 4 + 8;
   const color = showColor(v.person.status);
@@ -628,7 +648,14 @@ function agentTag(c: Paint, v: Visitor, selected: boolean) {
   if (selected) fill(c, color, v.x - labelWidth / 2, v.y + 4, 2, 9);
   lettering(c, label, v.x - labelWidth / 2 + 4, v.y + 11, "#f1eee8", 6);
   if (waiting) {
-    fill(c, "#e9b271", v.x - 4, v.y - 31, 8, 9);
+    fill(
+      c,
+      v.person.status === "error" ? "#ff785a" : "#e9b271",
+      v.x - 4,
+      v.y - 31,
+      8,
+      9,
+    );
     fill(c, "#423444", v.x, v.y - 29, 1, 3);
     fill(c, "#423444", v.x, v.y - 25, 1, 1);
   }
@@ -646,7 +673,11 @@ function dynamicDraw(
     const room = rooms.find((r) =>
       r.desks.some((desk) => cell(desk) === cell(v.target)),
     );
-    if (room && deployed && !["idle","stopped","celebrate"].includes(motionFor(v.person.status))) {
+    if (
+      room &&
+      deployed &&
+      !["idle", "stopped", "celebrate"].includes(motionFor(v.person.status))
+    ) {
       const y = v.y - (room.y >= 164 ? 20 : 22);
       fill(c, "#5f9b91", v.x - 6, y, 13, 7);
       fill(c, "#c1e3b0", v.x - 5, y + 1, 7, 1);
@@ -660,18 +691,17 @@ function dynamicDraw(
       fill(c, "#183c3b", v.x - 9, v.y, 18, 3);
       fill(c, "#84dac2", v.x - 8, v.y + 2, 16, 1);
     }
-    const finished=v.person.status==="completed"&&time-v.changedAt>1400
-    const display=finished?{...v.person,status:'available'}:v.person.meeting&&!/approval|error|blocked/.test(v.person.status)?{...v.person,status:'meeting'}:v.person
-    character(
-      c,
-      v.x,
-      v.y,
-      display,
-      time,
-      !!v.next,
-      v.direction,
-      reduced,
-    );
+    const finished =
+      v.person.status === "completed" && time - v.changedAt > 1400;
+    const display =
+      v.person.coffee && v.at.y === 34
+        ? { ...v.person, status: "coffee" }
+        : finished
+          ? { ...v.person, status: "available" }
+          : v.person.meeting && !/approval|error|blocked/.test(v.person.status)
+            ? { ...v.person, status: "meeting" }
+            : v.person;
+    character(c, v.x, v.y, display, time, !!v.next, v.direction, reduced);
     agentTag(c, v, v.person.id === selected);
   }
 }
@@ -687,6 +717,7 @@ export default function Office(props: Settings) {
   live.current = props;
   const world = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
+  const hits = useRef(new Map<string, HTMLButtonElement>());
   const visitors = useRef(new Map<string, Visitor>());
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [bounds, setBounds] = useState({ width: WIDTH, height: HEIGHT });
@@ -776,7 +807,22 @@ export default function Office(props: Settings) {
     const frame = (time: number) => {
       if (disposed) return;
       frameId = requestAnimationFrame(frame);
-      if (time - previous < 32) return;
+      if (!view.current?.clientWidth) return;
+      const moving = [...visitors.current.values()].some(
+        (v) =>
+          v.next ||
+          cell(v.at) !== cell(v.target) ||
+          time - v.changedAt < 1500 ||
+          ![
+            "available",
+            "offline",
+            "idle",
+            "completed",
+            "error",
+            "interrupted",
+          ].includes(v.person.status),
+      );
+      if (time - previous < (moving ? 32 : 160)) return;
       const elapsed = Math.min(90, time - previous);
       previous = time;
       const { people, selected } = live.current;
@@ -864,6 +910,29 @@ export default function Office(props: Settings) {
           }
         }
       }
+      for (const [id, button] of hits.current) {
+        const actor = visitors.current.get(id);
+        if (!actor) {
+          button.hidden = true;
+          continue;
+        }
+        button.hidden = false;
+        const pos =
+          "translate(" +
+          Math.round(actor.x - 8) +
+          "px," +
+          Math.round(actor.y - 21) +
+          "px)";
+        if (button.style.transform !== pos) button.style.transform = pos;
+        const pose = actor.next
+          ? "walking"
+          : actor.person.coffee && actor.at.y === 34
+            ? "coffee"
+            : actor.person.meeting
+              ? "talk"
+              : motionFor(actor.person.status);
+        if (button.dataset.pose !== pose) button.dataset.pose = pose;
+      }
       foreground.clearRect(0, 0, WIDTH, HEIGHT);
       dynamicDraw(
         foreground,
@@ -912,6 +981,26 @@ export default function Office(props: Settings) {
           ref={world}
           style={{ position: "absolute", inset: 0 }}
         />
+        {props.people.map((person) => (
+          <button
+            key={person.id}
+            ref={(el) => {
+              if (el) hits.current.set(person.id, el);
+              else hits.current.delete(person.id);
+            }}
+            aria-label={"Select " + person.name}
+            title={
+              person.name +
+              " · " +
+              person.status +
+              " · " +
+              person.task.slice(0, 140)
+            }
+            className="agent-hit"
+            data-kind={person.kind}
+            onClick={() => props.onSelect(person.id)}
+          />
+        ))}
         <style>
           {
             ".agentopia-floor canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}"
