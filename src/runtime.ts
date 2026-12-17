@@ -456,7 +456,7 @@ export class Runtime {
       this.rpc<ModelListResponse, "model/list">("model/list", { limit: 100 }),
       this.rpc<ThreadListResponse, "thread/list">("thread/list", {
         cwd: this.cwd,
-        limit: 50,
+        currentAccountOnly:true, limit: 50,
       }),
     ]);
     if (mcp.status === "fulfilled") {
@@ -600,7 +600,7 @@ export class Runtime {
     return result.thread.id;
   }
 
-  async send(id: string, text: string, effort?: string) {
+  async send(id: string, text: string, effort?: string,model?:string) {
     const state = this.managed.get(id);
     if (!state)
       throw new Error(
@@ -626,7 +626,7 @@ export class Runtime {
       } else {
         await this.rpc<TurnStartResponse, "turn/start">("turn/start", {
           threadId: id,
-          input,
+          input,model,
           effort,
         });
       }
@@ -787,7 +787,7 @@ export class Runtime {
           publish(
             "command",
             item.command,
-            testing ? "testing" : "executing commands",
+            testing ? "testing" : /\b(cat|head|tail|rg|less|sed -n)\b/.test(item.command) ? "reading files" : "executing commands",
           );
         else {
           if (item.aggregatedOutput) publish("output", item.aggregatedOutput);
@@ -852,14 +852,13 @@ export class Runtime {
         publish("message", item.review, "thinking");
         break;
       case "collabAgentToolCall":
-        if (this.once(id, key))
-          publish(
-            "collaboration",
-            item.tool + " · " + item.receiverThreadIds.join(", "),
-            !done && item.tool === "wait"
-              ? "waiting for another agent"
-              : "thinking",
-          );
+        if (this.once(id,key)){
+          const waiting=item.tool==='wait'
+          const participants=item.receiverThreadIds.length?item.receiverThreadIds:
+             [...this.children.values()].filter(c=>c.parent===id&& !['completed','interrupted','error','offline'].includes(c.status)).map(c=>c.id)
+          this.publish({...base,type:'collaboration',text:[item.tool+(done?' finished':' started'),participants.join(', '),item.prompt].filter(Boolean).join(' · '),
+            participants,meeting:waiting?!done:undefined,status:waiting&&!done?'waiting for another agent':'thinking'})
+        }
         for (const childId of item.receiverThreadIds) {
           const state = item.agentsStates?.[childId];
           const previous = this.children.get(childId);

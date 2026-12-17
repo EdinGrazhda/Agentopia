@@ -590,14 +590,15 @@ type Settings = {
   onSelect: (id: string) => void;
   zoom: number;
 };
-function positions(people: Person[]) {
+export function positions(people: Person[]) {
   const assignments = new Map<string, Point>();
   const reserved = new Set<string>();
   let queueIndex = 0;
-  for (const person of people) {
+  const priority=(p:Person)=>p.kind==='main'?0:/available|idle|offline|completed|interrupted|error/.test(p.status)?2:1
+  for (const person of [...people].sort((a,b)=>priority(a)-priority(b))) {
     const name =
       person.kind === "main" ? "orchestrator" : department(person.role);
-    const isMeeting = motionFor(person.status) === "talk";
+    const isMeeting = !!person.meeting || motionFor(person.status) === "talk";
     const room = rooms.find((r) => r.id === (isMeeting ? "meeting" : name));
     const desk = room?.desks.find((d) => !reserved.has(cell(d)));
     const chairs = [
@@ -645,7 +646,7 @@ function dynamicDraw(
     const room = rooms.find((r) =>
       r.desks.some((desk) => cell(desk) === cell(v.target)),
     );
-    if (room && deployed && motionFor(v.person.status) !== "idle") {
+    if (room && deployed && !["idle","stopped","celebrate"].includes(motionFor(v.person.status))) {
       const y = v.y - (room.y >= 164 ? 20 : 22);
       fill(c, "#5f9b91", v.x - 6, y, 13, 7);
       fill(c, "#c1e3b0", v.x - 5, y + 1, 7, 1);
@@ -659,15 +660,17 @@ function dynamicDraw(
       fill(c, "#183c3b", v.x - 9, v.y, 18, 3);
       fill(c, "#84dac2", v.x - 8, v.y + 2, 16, 1);
     }
+    const finished=v.person.status==="completed"&&time-v.changedAt>1400
+    const display=finished?{...v.person,status:'available'}:v.person.meeting&&!/approval|error|blocked/.test(v.person.status)?{...v.person,status:'meeting'}:v.person
     character(
       c,
       v.x,
       v.y,
-      v.person,
+      display,
       time,
       !!v.next,
       v.direction,
-      reduced || (v.person.status === "completed" && time - v.changedAt > 1400),
+      reduced,
     );
     agentTag(c, v, v.person.id === selected);
   }
@@ -1002,7 +1005,7 @@ export default function Office(props: Settings) {
         <button
           type="button"
           onClick={() => setPan({ x: 0, y: 0 })}
-          style={{ position: "absolute", right: 10, bottom: 8, zIndex: 2 }}
+          style={{ position: "absolute", right: 10, bottom: 48, zIndex: 2 }}
         >
           Center map
         </button>

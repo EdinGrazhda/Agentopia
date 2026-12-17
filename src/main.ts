@@ -8,7 +8,7 @@ import {realpathSync,statSync,existsSync,mkdirSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {Runtime} from './runtime'
-import {initial,restore,apply,ready,running,clean,type OfficeState,type Member,type Job,type Snapshot} from './core'
+import {conflicts,type Checkout,initial,restore,apply,ready,running,clean,type OfficeState,type Member,type Job,type Snapshot} from './core'
 import type {Catalog,Update} from './types'
 import {schema} from './rpc'
 let db:DatabaseSync,win:BrowserWindow,current:Project|undefined
@@ -23,13 +23,14 @@ function refresh(){
  if(win&&!win.isDestroyed())win.webContents.send('snapshot',snapshot())
  },90)
 }
-function snapshot():Snapshot{return {cli:!!current?.cli,state:current?.s,catalog:current?.catalog,info:current?.info||'',git:current?.changes||'',recent:recent(),overview:Array.from(projects.values(),p=>({cwd:p.cwd,active:p.s.jobs.filter(running).length,pending:p.s.pending.length}))}}
+function snapshot():Snapshot{return {conflicts:current?.checkout?conflicts(current.checkout,Array.from(projects.values()).flatMap(p=>p.checkout?[p.checkout]:[])):[],cli:!!current?.cli,state:current?.s,catalog:current?.catalog,info:current?.info||'',git:current?.changes||'',recent:recent(),overview:Array.from(projects.values(),p=>({cwd:p.cwd,active:p.s.jobs.filter(running).length,pending:p.s.pending.length}))}}
 class Project{
  s:OfficeState
  cli?:ReturnType<typeof launchCli>
  runtime:Runtime
  catalog?:Catalog
  info='Connecting to Codex…'
+ checkout?:Checkout
  changes=''
  dirty=false
  attached=new Set<string>()
@@ -45,6 +46,12 @@ class Project{
  db.prepare('INSERT OR REPLACE INTO offices VALUES (?,?,?)').run(this.cwd,Date.now(),JSON.stringify({...this.s,pending:[],jobs:this.s.jobs.map(j=>({...j,text:clean(j.text)})),people:this.s.people.map(p=>({...p,task:clean(p.task)}))}))}
  changed(){this.dirty=true;refresh()}
  async status(){
+ try{
+ const root=(await git(this.cwd,'rev-parse','--path-format=absolute','--git-common-dir')).trim()
+ const raw=await git(this.cwd,'status','-z','--no-renames')
+ const records=raw.split('\0').filter(Boolean)
+ this.checkout={root,cwd:this.cwd,files:records.map(line=>line.slice(3)),unmerged:records.filter(line=>/^(DD|AU|UD|UA|DU|AA|UU) /.test(line)).map(line=>line.slice(3))}
+ }catch{this.checkout=undefined}
  this.changes=await git(this.cwd,'status','--short','--branch').then(clean).catch(()=> 'Git unavailable')
  this.changed()
  }
@@ -91,7 +98,7 @@ class Project{
  j.stage='In progress'
  apply(this.s,{id:p.id,type:'user',text:j.text,status:'thinking'})
  this.save();this.changed()
- await this.runtime.send(id,j.text,j.effort)
+ await this.runtime.send(id,j.text,j.effort,j.model)
  }catch(e){if(p.thread)this.attached.delete(p.thread);this.receive({id:p.id,type:'error',text:clean(String(e)),status:'error'})}
  }
  async action(a:z.infer<typeof schema>){
@@ -111,11 +118,23 @@ class Project{
  case 'resize':this.cli?.term.resize(a.cols,a.rows);return
  case 'repaint':this.cli?.repaint();return
  case 'stopCli':this.cli?.close();return
+ case 'add':{
+ checkRole(a.id)
+ const worker:Member={id:randomUUID(),role:a.id,kind:'worker',name:a.id,status:'available',task:'',readOnly:a.readOnly}
+ s.people.push(worker);this.changed();this.save();return worker.id
+ }
  case 'refresh':await this.scan();break
- case 'diff':await this.status();if(this.changes!=='Git unavailable')this.changes+='\n'+clean(await git(this.cwd,'diff','--no-ext-diff','--no-textconv','HEAD').catch(()=>git(this.cwd,'diff','--no-ext-diff','--no-textconv','--cached')));break
+ case 'diff':await Promise.all([...projects.values()].map(p=>p.status()));if(this.changes!=='Git unavailable')this.changes+='\n'+clean(await git(this.cwd,'diff','--no-ext-diff','--no-textconv','HEAD').catch(()=>git(this.cwd,'diff','--no-ext-diff','--no-textconv','--cached')));break
  case 'pause':s.paused=!s.paused;break
+ case 'route':{
+ if(a.model&&!this.catalog?.models.some(m=>m.name===a.model&&(!a.effort||m.efforts.includes(a.effort))))throw Error('Invalid model preset')
+ s.routes??={}
+ if(a.model)s.routes[a.category]={model:a.model,effort:a.effort}
+ else delete s.routes[a.category]
+ break
+ }
  case 'limit':s.limit=a.limit;s.budget=a.budget;break
- case 'template':if(a.text.trim())s.templates=[...new Set([...s.templates,a.text])].slice(-25);break
+ case 'template':if(a.text.trim())s.templates=[...new Set([...s.templates,clean(a.text)])].slice(-25);break
  case 'resume':{
  if(!this.catalog?.history.some(h=>h.id===a.id))throw Error('Unknown thread')
  const existing=s.people.find(p=>p.thread===a.id)
@@ -144,6 +163,7 @@ class Project{
  case 'send':{
  checkRole(a.role)
  if(!a.text.trim()||a.deps.some(id=>!s.jobs.some(j=>j.id===id)))throw Error('Invalid task')
+ if(a.effort&&!a.model)throw Error("Choose a model first")
  if(a.model&&!this.catalog?.models.some(m=>m.name===a.model&&(!a.effort||m.efforts.includes(a.effort))))throw Error('Unsupported model or effort')
  let p=a.role?undefined:person
  if(!p&&!a.role)throw Error('Select a conversation')
@@ -199,7 +219,7 @@ app.whenReady().then(()=>{
  return
  }
  if(a.op==='switch'){if(!recent().includes(a.id)||realpathSync(a.id)!==a.id)throw Error('Reopen the folder');open(a.id);return}
- if(!current||a.cwd!==current.cwd)throw Error('Project changed')
+ if(!current||a.cwd!==current.cwd||realpathSync(current.cwd)!==current.cwd)throw Error('Project changed')
  if(a.op==='worktree'){
  const path=join(dirname(current.cwd),'agentopia-'+randomUUID().slice(0,10))
  await git(current.cwd,'worktree','add','-b','agentopia/'+a.name,path,'HEAD')

@@ -41,3 +41,27 @@ it('does not bind a resumed job to earlier usage or replayed terminal notificati
  apply(s,{id:'main',type:'completed',turn:'new',status:'completed'})
  expect(s.jobs[0].stage).toBe('Completed')
 })
+
+it('moves only active participants during observed planning collaboration',()=>{
+ const s=initial('/one')
+ apply(s,{id:'sub',type:'child',child:{parent:'main',name:'Reviewer',status:'reviewing'}})
+ apply(s,{id:'main',type:'collaboration',participants:['sub'],meeting:true,item:'wait'})
+ expect(s.people.every(p=>p.meeting)).toBe(true)
+ apply(s,{id:'main',type:'collaboration',participants:[],meeting:false,item:'wait'})
+ expect(s.people.every(p=>!p.meeting)).toBe(true)
+})
+it('does not bind a new job to an old completion',()=>{
+ const s=initial('/one')
+ s.jobs.push({id:'a',owner:'main',text:'next',stage:'In progress',role:'',deps:[],readOnly:false})
+ apply(s,{id:'main',type:'completed',turn:'old',status:'completed'})
+ expect(s.jobs[0].stage).toBe('In progress')
+})
+it('redacts credentials in templates and bearer headers',()=>{
+ expect(clean('Authorization: Bearer foo12345')).not.toContain('foo12345')
+})
+
+import {conflicts} from '../src/core'
+it('reports unmerged files and collisions only across related Git worktrees',()=>{
+ const own={root:'/repo/.git',cwd:'/repo',files:['a','b','c'],unmerged:['a']}
+ expect(conflicts(own,[own,{...own,cwd:'/other',root:'/other/.git'},{...own,cwd:'/wt',files:['b']}])).toEqual(['Unmerged · a','Also changed in /wt · b'])
+})
