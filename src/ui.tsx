@@ -1,0 +1,89 @@
+import React,{useState,useEffect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {create} from 'zustand'
+import {Building2,Users,Layers,Workflow,History,Plug,Zap,Settings,FolderOpen,Plus,Minus,GitBranch,Pause,Play,Maximize,ShieldCheck,ArrowUp,Square,Activity,RefreshCw,Globe,Terminal,ChevronRight,X,FolderPlus,PanelLeft,Check} from 'lucide-react'
+import Office,{Portrait} from './Office'
+import type {Snapshot,Member} from './core'
+import {running} from './core'
+import type {Action} from './rpc'
+import './style.css'
+const pages={Office:Building2,Agents:Users,Tasks:Layers,Workflows:Workflow,History,Approvals:ShieldCheck,'MCP servers':Plug,Skills:Zap,Overview:Globe,Settings}
+type Page=keyof typeof pages
+const useApp=create<{snap?:Snapshot,error:string}>(()=>({error:''}))
+const set=(snap:Snapshot)=>useApp.setState({snap})
+window.office.watch(set)
+window.office.call({op:'init'}).then(x=>set(x as Snapshot))
+const base=(x:string)=>x.split('/').pop()||x
+const active=(p:Member)=>!['error','completed','interrupted','offline','available','idle'].includes(p.status)
+function App(){
+ const {snap,error}=useApp()
+ const s=snap?.state
+ const [name,N]=useState('')
+ const act=async(a:Action)=>{try{useApp.setState({error:''});return await window.office.call({...a,cwd:s?.cwd})}catch(e){useApp.setState({error:String(e).replace(/^.*Error: /,'')});return false}}
+ return <>{error&&<div className="alert" role="alert">{error}<button onClick={()=>useApp.setState({error:''})}><X/></button></div>}
+ {snap&&s?<Workspace key={s.cwd} {...{snap,act}}/>:<main><Building2 size={48}/><h1>Agentopia</h1><p>Choose a project to connect your Codex office.</p><button className="primary" onClick={()=>act({op:'open'})}><FolderOpen/>Open project</button><section><input placeholder="New folder name" value={name} onChange={e=>N(e.target.value)}/><button onClick={()=>act({op:'new',name})}>Create project</button></section></main>}</>
+}
+function Workspace({snap,act}:{snap:Snapshot,act:(a:Action)=>Promise<unknown>}){
+ const {catalog:c,git,info}=snap,s=snap.state!
+ const [page,P]=useState<Page>('Office'),[id,I]=useState('main'),[tab,T]=useState('Conversation'),[zoom,Z]=useState(1),[left,L]=useState(true),[h,H]=useState(235),[w,W]=useState(250)
+ const [text,F]=useState(''),[role,R]=useState(''),[model,M]=useState(''),[effort,E]=useState(''),[deps,D]=useState<string[]>([]),[ro,A]=useState(true),[review,V]=useState(false),[filter,Q]=useState(''),[name,N]=useState(''),[answers,B]=useState<Record<string,string>>({}),[who,U]=useState(''),[job,J]=useState('')
+ const [,tick]=useState(0)
+ const p=s.people.find(a=>a.id===id)||s.people[0]
+ const select=(id:string)=>{I(id);P('Office');T('Conversation');R('');D([]);M('');E('');F('')}
+ const log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null)
+ const list=s.events.filter(e=>e.id===p.id)
+ const owner=(id?:string)=>s.people.find(a=>a.id===id)?.name
+ const n=s.people.filter(active).length
+ const items=tab==='Activity'?s.events.filter(e=>(!who||who===e.id)&&(!job||job===e.job)&&(!filter||(e.type+' '+e.text).toLowerCase().includes(filter.toLowerCase()))):list.filter(e=>tab==='Files'?['file','diff'].includes(e.type):tab==='Tests'?['test','output','testResult'].includes(e.type):tab==='Commands'?['command','output','tool','test'].includes(e.type):!!e.text&&!['diff','file','output'].includes(e.type))
+ const submit=async(backlog=false)=>{
+ if(!text.trim())return
+ const result=await act({op:'send',text,id:page==='Workflows'?'main':p.id,role:page==='Workflows'?role:'',model,effort,deps:page==='Workflows'?deps:[],readOnly:ro,review:page==='Workflows'&&review,backlog})
+ if(result!==false){F('');D([]);if(page==='Workflows')P('Tasks');T('Conversation')}
+ }
+ useEffect(()=>{const t=setInterval(()=>tick(Date.now()),1000);return()=>clearInterval(t)},[])
+ useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight},[items.length,items.at(-1)?.text,tab,id])
+ useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='F11'){e.preventDefault();void act({op:'fullscreen'})}if(e.ctrlKey&&e.key==='o'){e.preventDefault();void act({op:'open'})}if(e.ctrlKey&&e.key==='j'){P('Office');input.current?.focus()}if(e.key==='Escape')P('Office')};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[])
+ function resize(axis:string){return (e:React.PointerEvent)=>{e.currentTarget.setPointerCapture(e.pointerId);const el=e.currentTarget as HTMLElement;el.onpointermove=m=>{if(m.buttons)axis==='x'?W(Math.max(210,Math.min(innerWidth*.38,innerWidth-m.clientX))):H(Math.max(150,Math.min(innerHeight*.65,innerHeight-m.clientY)))};el.onpointerup=()=>el.onpointermove=null}}
+ const roles=<><option value="">Codex · Main</option>{c?.agents.map(a=><option key={a.name}>{a.name}</option>)}</>
+ const models=<><select aria-label="Model" value={model} onChange={e=>{M(e.target.value);E('')}}><option value="">Inherit model</option>{c?.models.map(m=><option key={m.name}>{m.name}</option>)}</select>{model&&<select aria-label="Effort" value={effort} onChange={e=>E(e.target.value)}><option value="">Default effort</option>{c?.models.find(m=>m.name===model)?.efforts.map(f=><option key={f}>{f}</option>)}</select>}</>
+ const refresh=()=>act({op:'refresh'})
+ const nav=(Object.keys(pages) as Page[]).map(x=>{const Icon=pages[x];return <button title={x} className={page===x?'chosen':''} key={x} onClick={()=>{P(x);Q('')}}><Icon/>{x}{x==='Approvals'&&s.pending.length>0&&<b>{s.pending.length}</b>}</button>})
+ const command=<textarea ref={input} aria-label="Prompt" value={text} onChange={e=>F(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder={page==='Workflows'?'Describe the task…':p.kind==='native'?'Relay instructions through parent…':'Message '+p.name+'…'}/>
+ const match=(x:string)=>x.toLowerCase().includes(filter.toLowerCase())
+ const current=s.jobs.find(j=>j.owner===p.id&&running(j))
+ return <div className="shell" style={{gridTemplateColumns:(left?'184px':'0px')+' minmax(0,1fr) '+w+'px',gridTemplateRows:'48px minmax(0,1fr) '+h+'px'}}>
+ <header><strong><Building2/>Agentopia</strong><button title="Toggle navigation" onClick={()=>L(!left)}><PanelLeft/></button><b title={s.cwd}>{base(s.cwd)}</b><small title={git.split('\n')[0]}><GitBranch/>{git.split('\n')[0].replace(/^## /,'').split('...')[0].slice(0,24)}</small><i/><span className="green">● {n} working</span><small>{s.people.filter(a=>!active(a)&&!['offline','error','interrupted'].includes(a.status)).length} idle</small><button className={s.pending.length?'warn':''} onClick={()=>P('Approvals')} title="Approvals"><ShieldCheck/>{s.pending.length}</button><button title="Pause or resume scheduling" onClick={()=>act({op:'pause'})}>{s.paused?<Play/>:<Pause/>}{s.paused?'Paused':s.jobs.some(running)?'Running':'Ready'}</button><button title="Settings" onClick={()=>P('Settings')}><Settings/></button><button title="Fullscreen (F11)" onClick={()=>act({op:'fullscreen'})}><Maximize/></button></header>
+ {left&&<nav><button onClick={()=>act({op:'open'})}><FolderOpen/>Open project</button><label>Workspace</label>{nav}<label>Recent projects</label>{snap.recent.map(path=><button key={path} title={path} onClick={()=>act({op:'switch',id:path})}><GitBranch/>{base(path)}</button>)}<div className="spacer"/><small>{info||'Codex App Server'}</small></nav>}
+ <div className="center">
+ <div style={{display:page==='Office'?'block':'none'}} className="map"><Office people={s.people} selected={p.id} onSelect={select} zoom={zoom}/><div className="zoom"><button title="Zoom out" onClick={()=>Z(Math.max(.6,zoom-.2))}><Minus/></button><button title="Reset scale" onClick={()=>Z(1)}>{Math.round(zoom*100)}%</button><button title="Zoom in" onClick={()=>Z(Math.min(4,zoom+.2))}><Plus/></button></div></div>
+ {page!=='Office'&&<article><section><h2>{page}</h2><i/>{['Agents','Skills','History','MCP servers'].includes(page)&&<input placeholder="Filter…" value={filter} onChange={e=>Q(e.target.value)}/>}<button title="Refresh catalog" onClick={refresh}><RefreshCw/></button></section>
+ {page==='Agents'&&c?.agents.filter(a=>match(a.name+' '+a.description)).map(a=><div className="row" key={a.name}><section><b>{a.name}</b><small>{a.model} {a.effort}</small><i/><button onClick={()=>{P('Workflows');R(a.name);F('')}}>Assign <ChevronRight/></button></section>{a.description}</div>)}
+ {page==='Workflows'&&<><section><select aria-label="Assignee" value={role} onChange={e=>R(e.target.value)}>{roles}</select>{models}</section>{role&&<p><input type="checkbox" checked={ro} onChange={e=>A(e.target.checked)}/> Read-only independent worker</p>}
+ {command}<section><input type="checkbox" checked={review} onChange={e=>V(e.target.checked)}/>Require review<i/><button disabled={!text.trim()} onClick={()=>act({op:'template',text})}>Save template</button><button disabled={!text.trim()} onClick={()=>submit(true)}>Backlog</button><button disabled={!text.trim()} className="primary" onClick={()=>submit()}>Queue task</button></section>
+ <label>Wait for completion</label>{s.jobs.map(j=><div key={j.id}><input type="checkbox" checked={deps.includes(j.id)} onChange={()=>D(deps.includes(j.id)?deps.filter(d=>d!==j.id):[...deps,j.id])}/>{j.text.slice(0,85)} · {j.stage}</div>)}<label>Prompt templates</label>{s.templates.map(t=><button key={t} onClick={()=>F(t)}>{t.slice(0,70)}</button>)}</>}
+ {page==='Tasks'&&<><button className="primary" onClick={()=>{P('Workflows');F('')}}><Plus/>New task</button><div className="board">{['Backlog','Ready','Assigned','In progress','Blocked','Review','Completed','Failed'].map(stage=><div key={stage}><label>{stage}</label>{s.jobs.filter(j=>j.stage===stage).map(j=><div key={j.id} className="card"><p>{j.text.slice(0,240)}</p>{j.owner&&<button onClick={()=>select(j.owner!)}>{owner(j.owner)}<ChevronRight/></button>}{j.deps.map(d=><small key={d}>Requires {s.jobs.find(k=>k.id===d)?.text.slice(0,35)}</small>)}{stage==='Review'?<button onClick={()=>act({op:'stage',id:j.id,stage:'Completed'})}><Check/>Accept</button>:!running(j)&&stage!=='Completed'&&<><select value={j.role} onChange={e=>act({op:'stage',id:j.id,role:e.target.value,stage:'Backlog'})}>{roles}</select><button onClick={()=>act({op:'stage',id:j.id,stage:stage==='Ready'?'Backlog':'Ready'})}>{stage==='Ready'?'Hold':'Queue'}</button></>}</div>)}</div>)}</div></>}
+ {page==='Skills'&&c?.skills.filter(a=>match(a.name)).map(a=><div key={a.name+a.description} className="row"><b>{a.name}</b> · {a.enabled?'Enabled':'Disabled'}<p>{a.description}</p></div>)}
+ {page==='MCP servers'&&c?.servers.filter(a=>match(a.name)).map(a=><details key={a.name} className="row"><summary>{a.name} · {a.status} · {a.tools.length} tools</summary>{a.tools.join(' · ')}</details>)}
+ {page==='Overview'&&snap.overview.map(a=><button key={a.cwd} onClick={()=>act({op:'switch',id:a.cwd})}>{base(a.cwd)} · {a.active} tasks running · {a.pending} requests</button>)}
+ {page==='History'&&<>{s.people.filter(a=>a.thread).map(a=><button key={a.id} onClick={()=>select(a.id)}>{a.name} · {a.thread?.slice(0,8)}</button>)}<label>Codex threads in this folder</label>{c?.history.filter(a=>match(a.title)).map(a=><button key={a.id} onClick={async()=>{const next=await act({op:'resume',id:a.id});if(typeof next==='string')select(next)}}>{a.title||a.id}</button>)}</>}
+ {page==='Approvals'&&<>{!s.pending.length&&<p>No pending requests in this project.</p>}{s.pending.map(a=><div className="row" key={a.key}><b>{owner(a.id)}</b><pre>{a.action}</pre>{a.questions?.map(q=><p key={q.id}>{q.question} {q.options?.join(' / ')} <input onChange={e=>B({...answers,[q.id]:e.target.value})}/></p>)}<section>{[false,true].map(accept=><button key={String(accept)} onClick={()=>act({op:'answer',id:a.key,accept,answers})}>{accept?a.questions?'Submit':'Approve once':'Decline'}</button>)}</section></div>)}</>}
+ {page==='Settings'&&<><label>Scheduling per project</label><section>Max sessions<select value={s.limit} onChange={e=>act({op:'limit',limit:+e.target.value,budget:s.budget})}>{[1,2,3,4,5,6,7,8].map(x=><option key={x}>{x}</option>)}</select>Token threshold<input type="number" min={0} defaultValue={s.budget} onBlur={e=>act({op:'limit',limit:s.limit,budget:+e.target.value})}/></section><p>Zero disables the threshold. New tasks wait once reported cumulative usage reaches it. Running turns continue.</p><label>Projects</label><input value={name} onChange={e=>N(e.target.value)} placeholder="Folder or branch name"/><section><button onClick={()=>act({op:'new',name})}><FolderPlus/>New project</button><button onClick={()=>act({op:'worktree',name})}><GitBranch/>Create worktree</button></section><p>Each worktree opens as a separate project from HEAD. Uncommitted changes stay here.</p><label>Keyboard</label>Ctrl O · Open project　 Ctrl J · Conversation　 F11 · Fullscreen</>}
+ </article>}</div>
+ <aside><div className="v" onPointerDown={resize('x')}/><label>Inspector</label><section><Portrait person={p}/><div><b>{p.name}</b><small>{p.role}</small><span className={p.status==='error'?'warn':'green'}>● {p.status}</span></div></section>
+ <label>{p.kind==='native'?'Native subagent':p.kind==='worker'?'Independent session':'Main orchestrator'}</label>
+ {p.parent&&<button onClick={()=>select(p.parent!)}>Parent · {owner(p.parent)}</button>}
+ <p>{p.task.slice(0,300)||'No task assigned'}</p>
+ {current?.deps.map(d=><small key={d}>Needs {s.jobs.find(j=>j.id===d)?.text.slice(0,48)}</small>)}
+ <dl>{Object.entries({Model:p.model||'Inherited',Effort:p.effort||'Inherited',Duration:p.started?Math.floor(((p.end||Date.now())-p.started)/1000)+' s':'—',Tokens:p.tokens?.toLocaleString()||'—'}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+ {s.pending.length>0&&<button className="warn" onClick={()=>P('Approvals')}>{s.pending.length} awaiting approval</button>}
+ <label>Sessions · {s.people.length}</label>
+ {s.people.map(a=><button key={a.id} className={a.id===p.id?'chosen':''} onClick={()=>select(a.id)}><span className={active(a)?'green':''}>●</span>{a.name}<i/><small>{a.kind}</small></button>)}
+ <label>Recent activity</label>{list.filter(e=>e.text).slice(-4).reverse().map(e=><button className="recent" key={e.seq} onClick={()=>T(e.type==='file'?'Files':'Activity')}>{e.type} · {e.text?.slice(0,80)}</button>)}
+ </aside>
+ <footer><div className="h" onPointerDown={resize('y')}/><section><Terminal/>{['Conversation','Activity','Commands','Files','Tests','Git'].map(t=><button className={t===tab?'on':''} key={t} onClick={()=>{T(t);Q('');if(t==='Git')void act({op:'diff'})}}>{t}</button>)}<i/><small>{p.name}</small>{current&&<button className="warn" onClick={()=>act({op:'interrupt',id:p.id})}><Square/>Interrupt</button>}</section>
+ {tab==='Activity'&&<section><input placeholder="Event type or text" value={filter} onChange={e=>Q(e.target.value)}/><select value={who} onChange={e=>U(e.target.value)}><option value="">Everyone</option>{s.people.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><select value={job} onChange={e=>J(e.target.value)}><option value="">All tasks</option>{s.jobs.map(j=><option key={j.id} value={j.id}>{j.text.slice(0,38)}</option>)}</select></section>}
+ <div ref={log} className="log">{tab==='Git'?<pre>{git}</pre>:items.length?items.slice(-160).map(e=><div className={e.status==='error'?'warn':''} key={e.seq}><time>{new Date(e.time).toLocaleTimeString()} </time><em>{owner(e.id)} · {e.type} </em>{e.text||e.status}</div>):<small>{tab==='Conversation'?'Start a conversation with '+p.name+'. Shift + Enter adds a line.':'No matching events.'}</small>}</div>
+ {tab==='Conversation'&&page!=='Workflows'&&<section className="composer">{command}{!p.thread&&models}<button title="Send" disabled={!text.trim()} className="primary" onClick={()=>submit()}><ArrowUp/></button></section>}</footer>
+ </div>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

@@ -40,7 +40,7 @@ type Pending = {
   reject(reason: Error): void;
   timer: NodeJS.Timeout;
 };
-type Entry = { path: string; diff: string };
+type Entry = import("../protocol/v2/FileUpdateChange").FileUpdateChange;
 type Role = Definition & { instructions?: string; readOnly?: boolean };
 
 const managerInstructions = [
@@ -139,11 +139,12 @@ async function definitions(roots: string[]) {
   const roles = new Map<string, Role>();
   for (const root of roots) {
     const directory = join(root, "agents");
+    if (await realpath(directory).catch(()=>null)!==directory) continue;
     const files = (await readdir(directory).catch(() => [])).filter((name) =>
       name.endsWith(".toml"),
     );
     const configs = await Promise.all(
-      files.map((file) => toml(join(directory, file))),
+      files.map(async file => {const path=join(directory,file);return (await realpath(path).catch(()=>null))===path ? toml(path) : Object.create(null) as Record<string,unknown>}),
     );
     for (const config of configs) {
       const name = str(config.name);
@@ -430,7 +431,7 @@ export class Runtime {
   async catalog(): Promise<Catalog> {
     const roots = await projectRoots(this.cwd);
     const [agents, servers] = await Promise.all([
-      definitions(roots),
+      definitions([codexHome()]),
       Promise.all(roots.map((root) => toml(join(root, "config.toml")))),
     ]);
     const configured = new Map<string, Catalog["servers"][number]>();
@@ -523,7 +524,7 @@ export class Runtime {
     } = {},
   ) {
     const role = options.role
-      ? (await definitions(await projectRoots(this.cwd))).get(options.role)
+      ? (await definitions([codexHome()])).get(options.role)
       : undefined;
     if (options.role && !role && !options.resume)
       throw new Error("The selected agent definition is no longer installed.");
@@ -546,6 +547,7 @@ export class Runtime {
         throw new Error(
           "This conversation belongs to another project directory.",
         );
+      if (thread.status?.type === "active") throw new Error("Thread is active in another session. Wait for it to finish before resuming.");
       if (sourceParent(thread))
         throw new Error(
           "Native subagent conversations are read-only. Relay instructions via the parent.",
@@ -564,28 +566,14 @@ export class Runtime {
         throw error;
       });
       if (result.thread.status.type === "active") {
-        const active = await this.rpc<
-          ThreadTurnsListResponse,
-          "thread/turns/list"
-        >("thread/turns/list", {
-          threadId: result.thread.id,
-          limit: 2,
-          sortDirection: "desc",
-        })
-          .then((page) =>
-            page.data.find((turn) => turn.status === "inProgress"),
-          )
-          .catch(() => undefined);
-        const state = this.managed.get(result.thread.id);
-        if (state && active) state.active = active.id;
+        this.managed.delete(result.thread.id)
+        throw Error("Cannot attach while an external turn is active.")
       }
       this.publish({
         id: result.thread.id,
         type: "status",
         status:
-          result.thread.status.type === "active"
-            ? "thinking"
-            : runtimeStatus(result.thread.status.type),
+          runtimeStatus(result.thread.status.type),
         model: result.model,
         effort: result.reasoningEffort ?? undefined,
       });
@@ -605,7 +593,6 @@ export class Runtime {
       this.publish({
         id: result.thread.id,
         type: "status",
-        status: "idle",
         model: result.model,
         effort: result.reasoningEffort ?? undefined,
       }),
@@ -706,13 +693,17 @@ export class Runtime {
         },
       );
       for (const { item, turnId, completedAtMs } of page.data.reverse()) {
-        if (!history && completedAtMs === null) continue;
+        if (completedAtMs === null) continue;
         if (
           item.type === "collabAgentToolCall" ||
           item.type === "subAgentActivity"
         ) {
           if (!history) this.item(id, turnId, item, true);
           continue;
+        }
+        if(item.type==="userMessage"&&!history){
+          const known=this.children.get(id)
+          if(known && !known.task && known.parent)this.native(id,known.parent,{task:summarize(item)??""})
         }
         const summary = summarize(item);
         if (!summary) continue;
@@ -1107,24 +1098,32 @@ export class Runtime {
   }
 
   private readOnly(id: string): boolean {
-    const parent = this.children.get(id)?.parent;
-    return (
-      this.managed.get(id)?.readOnly === true ||
-      Boolean(parent && this.managed.get(parent)?.readOnly)
-    );
+    const visited = new Set<string>()
+    while(!visited.has(id)){
+      visited.add(id)
+      const root=this.managed.get(id)
+      if(root)return !!root.readOnly
+      const parent=this.children.get(id)?.parent
+      if(!parent)break
+      id=parent
+    }
+    return true
   }
 
   private operation(request: ApprovalRequest) {
     switch (request.method) {
       case "item/commandExecution/requestApproval":
-        return request.params.command;
+        {
+        const {command,cwd,kind,networkApprovalContext,environmentId}=request.params
+        if(!command&&!networkApprovalContext)return undefined
+        return [JSON.stringify({kind,cwd,networkApprovalContext,environmentId},null,2),command].filter(Boolean).join("\n")
+        }
       case "item/fileChange/requestApproval": {
         const patches = this.patches.get(
           request.params.threadId + ":" + request.params.itemId,
         );
-        return patches
-          ?.map((patch) => patch.path + "\n" + patch.diff)
-          .join("\n\n");
+        if(!patches?.length||request.params.grantRoot)return undefined
+        return patches.map(p=>JSON.stringify({path:p.path,kind:p.kind})+"\n"+p.diff).join("\n\n")
       }
       case "item/permissions/requestApproval":
         return JSON.stringify(request.params.permissions, null, 2);

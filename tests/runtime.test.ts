@@ -63,7 +63,7 @@ readline.on('line', line => {
       }});
       event('item/agentMessage/delta', {threadId:child,turnId:'child-turn',itemId:'child-text',delta:'Child output'});
       send({id:'server-approval',method:'item/commandExecution/requestApproval',params:{
-        kind:'command',threadId:parent,turnId:turn,itemId:'command',command:'printf verified'
+        kind:'command',cwd:'/sandbox',threadId:parent,turnId:turn,itemId:'command',command:'printf verified'
       }});
       break;
     case 'turn/steer':
@@ -113,7 +113,8 @@ describe("Codex stdio runtime", () => {
       const approval = events.find(
         (event) => event.type === "approval",
       )?.approval;
-      expect(approval?.action).toBe("printf verified");
+      expect(approval?.action).toContain("printf verified");
+ expect(approval?.action).toContain("/sandbox");
       return approval!;
     });
     expect(events).toContainEqual(

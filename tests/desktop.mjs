@@ -1,0 +1,95 @@
+import {_electron as electron} from 'playwright'
+import {mkdtempSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+const dir=mkdtempSync(join(tmpdir(),'agentopia-e2e-')),profile=mkdtempSync(join(tmpdir(),'agentopia-profile-'))
+const live=process.argv.includes('--live')
+let app,page
+async function launch(){
+ app=await electron.launch({args:['.',dir,'--user-data-dir='+profile],chromiumSandbox:true,timeout:20000})
+ page=await app.firstWindow()
+ page.on('pageerror',e=>console.error('UI',e.message))
+ page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,140))})
+ page.setDefaultTimeout(15000)
+ await page.locator('.agentopia-floor canvas').first().waitFor()
+ await until(x=>x.catalog)
+}
+const snap=()=>page.evaluate(()=>window.office.call({op:'init'}))
+async function until(check){
+ for(let i=0;i<500;i++){
+ const x=await snap()
+ if(check(x))return
+ if(i%50===0)console.log('waiting',x.info,x.state.jobs.map(j=>j.stage),await page.locator('.alert').allTextContents())
+ await new Promise(r=>setTimeout(r,300))
+ }
+ throw Error('Condition timed out')
+}
+async function send(prompt){await page.getByLabel('Prompt',{exact:true}).fill(prompt);await page.getByTitle('Send',{exact:true}).click()}
+async function waitJobs(count){
+ await until(({state:s})=>s.jobs.length>=count&&s.jobs.every(j=>['Completed','Failed','Blocked'].includes(j.stage)))
+ const s=(await snap()).state
+ console.log('jobs',s.jobs.map(j=>j.stage),'people',s.people.map(p=>[p.kind,p.status]),'types',[...new Set(s.events.map(e=>e.type))])
+ for(const e of s.events.filter(e=>e.type==='error'))console.log(e.text?.slice(0,200))
+ assert(s.jobs.every(j=>j.stage==='Completed'))
+ return s
+}
+try{
+ await launch()
+ const first=await snap()
+ assert.equal(first.state.cwd,dir)
+ console.log('agents',first.catalog.agents.length,'skills',first.catalog.skills.length)
+ assert(await page.evaluate(()=>typeof window.require==='undefined'&&typeof window.process==='undefined'))
+ await page.screenshot({path:'/tmp/agentopia-start.png'})
+ await page.locator('nav').getByText('Agents',{exact:true}).click()
+ await page.locator('.row').first().waitFor()
+ await page.locator('nav').getByText('Office',{exact:true}).click()
+ if(live){
+ await send('Read-only integration test. Delegate to one native explorer subagent, ask it to reply only ORBIT, wait for it and repeat its answer. Do not run commands, use files, web or other services.')
+ const s=await waitJobs(1)
+ const sub=s.people.find(p=>p.kind==='native')
+ assert(sub&&s.events.some(e=>e.id===sub.id&&e.text?.includes('ORBIT')))
+ await page.getByLabel('Focus office agent').selectOption(sub.id)
+ await page.locator('.log').getByText(/ORBIT/).first().waitFor()
+ await page.screenshot({path:'/tmp/agentopia-native.png'})
+ await send('Reply with just LUNAR. No tools, web, files or delegation.')
+ const relay=await waitJobs(2)
+ await until(x=>x.state.events.some(e=>e.id===sub.id&&e.type==='message'&&e.text.includes('LUNAR')))
+ for(const role of ['frontend-developer','backend-developer']){
+ await page.locator('nav').getByText('Workflows').click()
+ await page.getByLabel('Assignee').selectOption(role)
+ await page.getByLabel('Prompt',{exact:true}).fill('Read-only test. Reply only with READY. Do not run tools or delegate.')
+ await page.getByText('Queue task',{exact:true}).click()
+ await page.locator('.board').waitFor()
+ }
+ await page.locator('nav').getByText('Office',{exact:true}).click()
+ await page.screenshot({path:'/tmp/agentopia-parallel.png'})
+ const finish=await waitJobs(4)
+ const workers=finish.people.filter(p=>p.kind==='worker')
+ assert.equal(workers.length,2)
+ assert(Math.max(...workers.map(p=>p.started))<Math.min(...workers.map(p=>p.end)))
+ }else{
+ await page.locator('nav').getByText('Workflows').click()
+ await page.getByLabel('Prompt',{exact:true}).fill('Backlog persistence check')
+ await page.getByText('Backlog',{exact:true}).click()
+ await page.locator('.card').waitFor()
+ }
+ await app.close()
+ await launch()
+ assert.equal((await snap()).state.jobs.length,live?4:1)
+ if(live){await send('Reply only RESUMED. No tools or delegation.');const final=await waitJobs(5);assert(final.events.some(e=>e.type==='message'&&e.text?.includes('RESUMED')))}
+ console.log('Restart verified')
+ if(process.argv.includes('--approval')){
+ await send('Integration test for showing the approval dialog. Please request explicit sandbox escalation for exactly the command pwd with justification "Test approval for pwd" using require_escalated, once. If not supported report that. Do not run other commands, change files, or delegate.')
+ await until(x=>x.state.pending.length||x.state.jobs[5]?.end)
+ const x=await snap()
+ if(x.state.pending.length){
+ await page.locator('nav').getByText('Approvals').click()
+ await page.screenshot({path:'/tmp/agentopia-approval.png'})
+ await page.getByText('Decline',{exact:true}).first().click()
+ await until(x=>x.state.pending.length===0)
+ console.log('Live request declined')
+ }else console.log('No live request emitted')
+ await waitJobs(6)
+ }
+}finally{await app?.close()}
