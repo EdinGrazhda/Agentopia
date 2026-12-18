@@ -88,10 +88,13 @@ for (const missing of [false, true]) {
       await replay();
       await page.locator(".agent-hit[data-kind=native]").click();
       const pipeline = page.getByRole("region", { name: "Work pipeline" });
-      await pipeline.getByText("npm test", { exact: true }).first().waitFor();
       const togglePipeline = pipeline.getByRole("button", {
         name: "Work pipeline",
       });
+      assert.equal(await togglePipeline.getAttribute("aria-expanded"), "false");
+      assert.equal(await pipeline.locator("ol").isVisible(), false);
+      await togglePipeline.click();
+      await pipeline.getByText("npm test", { exact: true }).first().waitFor();
       await togglePipeline.click();
       await pipeline.locator("ol").waitFor({ state: "hidden" });
       event("output", "Parser failed", { item: "cmd" });

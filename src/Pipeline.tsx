@@ -93,7 +93,7 @@ export default function Pipeline({
   person: Member;
   events: Entry[];
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   const [all, showAll] = useState(false);
   const steps = pipeline(person, events);

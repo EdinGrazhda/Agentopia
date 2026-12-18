@@ -45,7 +45,7 @@ Each agent gets a desk in its department. As teams grow, additional rooms open o
 
 ## Subagent work pipeline
 
-Click a subagent or worker in the office to see **Work pipeline** in the right inspector. Click the **Work pipeline** heading to collapse or reopen the timeline. The current status appears above the five most recent steps. Expand a step to read the recorded command, output, file paths or message. Nonzero exit codes and errors are highlighted. Use **Show all** to see older steps from the latest turn. The timeline uses the project's rolling event history, so older steps can expire and some restored activity may appear as thread history.
+Click a subagent or worker in the office to see **Work pipeline** in the right inspector. The timeline starts collapsed. Click **Work pipeline** to open or close it. The current status appears above the five most recent steps. Expand a step to read the recorded command, output, file paths or message. Nonzero exit codes and errors are highlighted. Use **Show all** to see older steps from the latest turn. The timeline uses the project's rolling event history, so older steps can expire and some restored activity may appear as thread history.
 
 ## Project permissions
 
