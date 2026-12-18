@@ -108,7 +108,36 @@ try {
   await page.screenshot({ path: "/tmp/agentopia-start.png" });
   await page.locator("nav").getByText("Agents", { exact: true }).click();
   await page.locator(".row").first().waitFor();
-  await page.getByRole("button", { name: "Add read-only" }).first().click();
+  const editable = page
+    .locator(".row")
+    .filter({ hasText: "Add editable" })
+    .first();
+  if (first.catalog.agents.some((a) => a.sandbox === "workspace-write")) {
+    await editable.getByText("Add read-only").click();
+    await prompt.fill("Draft edit");
+    await page.getByText("New editable session").click();
+    await page.getByText("Independent · workspace edits").waitFor();
+    assert.equal(await prompt.inputValue(), "Draft edit");
+    const { state } = await snap();
+    assert.equal(state.jobs.length, 0);
+    assert.equal(state.people[1].readOnly, true);
+    assert.equal(state.people[2].readOnly, false);
+    assert.equal(state.people[1].role, state.people[2].role);
+    await page.getByRole("button", { name: "Remove session" }).click();
+    await until(({ state }) => state.people.length === 2);
+    await page.locator("nav").getByText("Agents", { exact: true }).click();
+    await editable.getByText("Add editable").click();
+    await page.getByText("Independent · workspace edits").waitFor();
+    await page.getByRole("button", { name: "Remove session" }).click();
+    await until(({ state }) => state.people.length === 2);
+    await page
+      .locator("aside")
+      .getByText(state.people[1].name, { exact: true })
+      .last()
+      .click();
+  } else {
+    await page.getByRole("button", { name: "Add read-only" }).first().click();
+  }
   await page.getByRole("button", { name: "Remove session" }).click();
   await until(({ state }) => state.people.length === 1);
   await page.locator("nav").getByText("Office", { exact: true }).click();

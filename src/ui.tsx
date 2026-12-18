@@ -307,6 +307,22 @@ function Workspace({
       el.onpointerup = () => (el.onpointermove = null);
     };
   }
+  const sessionRole = c?.agents.find((a) => a.name === p.role);
+  const roleLocked =
+    c?.agents.find((a) => a.name === role)?.sandbox === "read-only";
+  const addWorker = async (
+    name: string,
+    readOnly: boolean,
+    copyTask = false,
+  ) => {
+    const id = await act({ op: "add", id: name, readOnly });
+    if (typeof id !== "string") return;
+    select(id);
+    if (copyTask) {
+      F(text || p.task);
+      setImages(images);
+    }
+  };
   const roles = (
     <>
       <option value="">Codex · Main</option>
@@ -729,16 +745,12 @@ function Workspace({
                         {a.model} {a.effort}
                       </small>
                       <i />
-                      <button
-                        onClick={async () => {
-                          const id = await act({
-                            op: "add",
-                            id: a.name,
-                            readOnly: true,
-                          });
-                          if (typeof id === "string") select(id);
-                        }}
-                      >
+                      {a.sandbox === "workspace-write" && (
+                        <button onClick={() => addWorker(a.name, false)}>
+                          {s.fullAccess ? "Add full access" : "Add editable"}
+                        </button>
+                      )}
+                      <button onClick={() => addWorker(a.name, true)}>
                         Add read-only
                       </button>
                       <button
@@ -782,10 +794,17 @@ function Workspace({
                   <p>
                     <input
                       type="checkbox"
-                      checked={ro}
+                      checked={roleLocked || ro}
+                      disabled={roleLocked}
+                      aria-label="Read-only independent worker"
                       onChange={(e) => A(e.target.checked)}
                     />{" "}
-                    Read-only independent worker
+                    Read-only independent worker ·{" "}
+                    {roleLocked
+                      ? "Required by this role"
+                      : ro
+                        ? "Uncheck to allow edits"
+                        : "Project permissions apply"}
                   </p>
                 )}
                 {command}
@@ -1220,9 +1239,28 @@ function Workspace({
             : p.kind === "worker"
               ? p.readOnly
                 ? "Independent · read-only"
-                : "Independent session"
+                : s.fullAccess
+                  ? "Independent · full access"
+                  : sessionRole?.sandbox === "workspace-write"
+                    ? "Independent · workspace edits"
+                    : "Independent session"
               : "Main orchestrator"}
         </label>
+        {p.kind === "worker" &&
+          p.readOnly &&
+          sessionRole?.sandbox === "workspace-write" && (
+            <>
+              <small>
+                This session cannot edit files. Open a new session and review
+                the draft before sending. Chat history stays here.
+              </small>
+              <button onClick={() => addWorker(sessionRole.name, false, true)}>
+                {s.fullAccess
+                  ? "New full access session"
+                  : "New editable session"}
+              </button>
+            </>
+          )}
         {p.meeting && <small>In meeting · waiting for collaborators</small>}
         {p.parent && (
           <button onClick={() => select(p.parent!)}>

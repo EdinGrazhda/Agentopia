@@ -43,7 +43,7 @@ type Pending = {
   timer: NodeJS.Timeout;
 };
 type Entry = import("../protocol/v2/FileUpdateChange").FileUpdateChange;
-type Role = Definition & { instructions?: string; readOnly?: boolean };
+type Role = Definition & { instructions?: string };
 
 const managerInstructions = [
   "You are the main project orchestrator in Agentopia. Follow the project and global AGENTS.md instructions.",
@@ -163,7 +163,11 @@ async function definitions(roots: string[]) {
         model: str(config.model),
         effort: str(config.model_reasoning_effort),
         instructions: str(config.developer_instructions),
-        readOnly: config.sandbox_mode === "read-only",
+        sandbox:
+          config.sandbox_mode === "read-only" ||
+          config.sandbox_mode === "workspace-write"
+            ? config.sandbox_mode
+            : undefined,
       });
     }
   }
@@ -311,7 +315,7 @@ export class Runtime {
       );
     });
     this.ready = this.raw(proc, "initialize", {
-      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.7" },
+      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.8" },
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,
@@ -483,7 +487,8 @@ export class Runtime {
     }
     return {
       agents: [...agents.values()].map(
-        ({ name, description, model, effort }) => ({
+        ({ name, description, model, effort, sandbox }) => ({
+          sandbox,
           name: redact(name),
           description: redact(description),
           model,
@@ -539,12 +544,12 @@ export class Runtime {
     if (options.role && !role && !options.resume)
       throw new Error("The selected agent definition is no longer installed.");
     const effort = options.effort ?? role?.effort;
-    const readOnly = options.readOnly || role?.readOnly;
+    const readOnly = options.readOnly || role?.sandbox === "read-only";
     const overrides = {
       cwd: this.cwd,
       model: options.model ?? role?.model,
       config: effort ? { model_reasoning_effort: effort } : undefined,
-      sandbox: readOnly ? ("read-only" as const) : undefined,
+      sandbox: readOnly ? ("read-only" as const) : role?.sandbox,
     };
     if (options.resume) {
       const { thread } = await this.rpc<ThreadReadResponse, "thread/read">(

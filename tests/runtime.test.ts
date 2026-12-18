@@ -27,7 +27,7 @@ describe("Codex transport", () => {
   });
 });
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -134,6 +134,26 @@ describe("Codex stdio runtime", () => {
       await runtime.send(id, "Policy full", undefined, undefined, [], true);
       await runtime.send(id, "Policy restore");
       await runtime.send(id, "Policy default");
+    },
+  );
+  it.each([
+    ["workspace-write", false, "workspace-write"],
+    ["workspace-write", true, "read-only"],
+    ["read-only", false, "read-only"],
+  ] as const)(
+    "respects role %s and session readOnly=%s",
+    async (mode, readOnly, sandbox) => {
+      await mkdir(join(directory, "agents"));
+      await writeFile(
+        join(directory, "agents", "frontend.toml"),
+        `name = "frontend"\ndescription = "Frontend"\nsandbox_mode = "${mode}"`,
+      );
+      await runtime.start({ role: "frontend", readOnly });
+      await vi.waitFor(() =>
+        expect(
+          events.some((e) => e.model === JSON.stringify({ sandbox })),
+        ).toBe(true),
+      );
     },
   );
   it("keeps read-only workers restricted with full access selected", async () => {

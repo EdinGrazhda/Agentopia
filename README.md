@@ -19,7 +19,7 @@ Download the Debian package from the private GitHub release. Choose one installa
 - System installation with APT from the download directory
 
   ```sh
-  sudo apt install ./agentopia_0.2.7_amd64.deb
+  sudo apt install ./agentopia_0.2.8_amd64.deb
   ```
 
 - Per-user installation from this checkout with the package in release/
@@ -71,7 +71,7 @@ When Terminal prints a recognized local server address, **Preview** opens automa
 
 ## Parallel work
 
-- **Agents** discovers global role files. Add a read-only employee without starting a turn, or assign a task under **Workflows**. The same role may have multiple sessions.
+- **Agents** discovers global role files. Choose **Add editable** for a role with `workspace-write` to edit project files, or **Add read-only** for inspection. From a read-only worker, **New editable session** opens a separate chat with your draft or last task text for review. Resend any previous attachments. Under **Workflows**, uncheck **Read-only independent worker** for edits. Roles configured as read-only stay restricted. The same role may have multiple sessions.
 - Save prompt templates and optional model presets per project. Select dependencies and require review where appropriate. A reviewed task releases its dependants when you accept it. Reassign queued tasks from **Tasks**. Pausing keeps running work intact.
 - Use **Settings → Create worktree** to create an independent branch named agentopia/NAME from HEAD. It opens as a new project. Uncommitted edits stay in the original checkout. **Git** refreshes status, checks for overlapping changed paths among open worktrees and shows tracked changes. Resolve conflicts, review and integrate explicitly with Git.
 - **CLI** opens a separate interactive Codex process with its own terminal prompts. It holds the scheduling slot for that project until it exits. The office's structured event stream covers App Server conversations. The app does not infer tasks or approval decisions from terminal text.

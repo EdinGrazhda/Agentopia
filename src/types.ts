@@ -14,6 +14,7 @@ export type Person = {
   started?: number;
 };
 export type Definition = {
+  sandbox?: "read-only" | "workspace-write";
   name: string;
   description: string;
   model?: string;

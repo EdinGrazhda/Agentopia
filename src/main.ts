@@ -273,8 +273,9 @@ class Project {
     const person = "id" in a ? s.people.find((p) => p.id === a.id) : undefined;
     const job = "id" in a ? s.jobs.find((j) => j.id === a.id) : undefined;
     const checkRole = (r: string) => {
-      if (r && !this.catalog?.agents.some((d) => d.name === r))
-        throw Error("Unknown role");
+      const role = this.catalog?.agents.find((d) => d.name === r);
+      if (r && !role) throw Error("Unknown role");
+      return role;
     };
     switch (a.op) {
       case "stopShell":
@@ -339,7 +340,7 @@ class Project {
         this.cli?.close();
         return;
       case "add": {
-        checkRole(a.id);
+        const role = checkRole(a.id);
         const worker: Member = {
           id: randomUUID(),
           role: a.id,
@@ -347,7 +348,7 @@ class Project {
           name: a.id,
           status: "available",
           task: "",
-          readOnly: a.readOnly,
+          readOnly: a.readOnly || role?.sandbox === "read-only",
         };
         s.people.push(worker);
         this.changed();
@@ -538,7 +539,8 @@ class Project {
             throw Error("Only reviewed work can be accepted");
           if (job.stage === "Completed") throw Error("Create a follow-up task");
           if (a.role !== undefined) {
-            checkRole(a.role);
+            const role = checkRole(a.role);
+            if (role?.sandbox === "read-only") job.readOnly = true;
             job.owner = a.role ? undefined : "main";
             job.role = a.role;
             if (!a.role) job.readOnly = false;
@@ -578,7 +580,7 @@ class Project {
           .slice(0, 30);
       }
       case "send": {
-        checkRole(a.role);
+        const role = checkRole(a.role);
         if (
           (!a.text.trim() && !a.images?.length) ||
           a.deps.some((id) => !s.jobs.some((j) => j.id === id))
@@ -651,7 +653,9 @@ class Project {
           owner: p?.id,
           stage: a.backlog ? "Backlog" : "Ready",
           deps: a.deps,
-          readOnly: p ? !!p.readOnly : a.readOnly,
+          readOnly: p
+            ? !!p.readOnly
+            : a.readOnly || role?.sandbox === "read-only",
           review: a.review,
           model: a.model || undefined,
           effort: a.effort || undefined,
