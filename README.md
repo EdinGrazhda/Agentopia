@@ -12,6 +12,10 @@ agentopia .
 
 Install the signed-in Codex CLI separately. The launcher searches the normal PATH and ~/.local/bin. A desktop session with a different PATH can use an absolute AGENTOPIA_CODEX_BIN. Use a project you trust. Codex, installed plugins and configured MCP tools retain their normal access and network behavior. Local storage does not make model inference offline.
 
+## Master Orchestrator
+
+In the main **Codex** conversation, describe the outcome once. With the optional global coordinator installed, complex requests can use native specialists and a persistent task queue. Simple work stays inline. Install from the checkout with `python3 -I orchestration/install.py`, then start a fresh Codex session or restart Agentopia. See [setup, recovery and verification](docs/MASTER_ORCHESTRATOR.md).
+
 ## Install on Zorin OS 18 x86-64
 
 Download the Debian package from the private GitHub release. Choose one installation method.
@@ -19,7 +23,7 @@ Download the Debian package from the private GitHub release. Choose one installa
 - System installation with APT from the download directory
 
   ```sh
-  sudo apt install ./agentopia_0.2.8_amd64.deb
+  sudo apt install ./agentopia_0.3.0_amd64.deb
   ```
 
 - Per-user installation from this checkout with the package in release/

@@ -317,7 +317,7 @@ export class Runtime {
       );
     });
     this.ready = this.raw(proc, "initialize", {
-      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.8" },
+      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.3.0" },
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,
@@ -541,9 +541,17 @@ export class Runtime {
       access?: Access;
     } = {},
   ) {
-    const role = options.role
-      ? (await definitions([codexHome()])).get(options.role)
-      : undefined;
+    const roles = await definitions([codexHome()]);
+    const role = options.role ? roles.get(options.role) : undefined;
+    // Only the main thread inherits coordination guidance. Model, effort and
+    // sandbox remain the user's session settings, even on resume.
+    const developerInstructions = options.role
+      ? options.resume
+        ? undefined
+        : role?.instructions
+      : [managerInstructions, roles.get("master-orchestrator")?.instructions]
+          .filter(Boolean)
+          .join("\n\n");
     if (options.role && !role && !options.resume)
       throw new Error("The selected agent definition is no longer installed.");
     const effort = options.effort ?? role?.effort;
@@ -551,6 +559,7 @@ export class Runtime {
     const readOnly =
       options.readOnly || (access ?? role?.sandbox) === "read-only";
     const overrides = {
+      developerInstructions,
       cwd: this.cwd,
       model: options.model ?? role?.model,
       config: effort ? { model_reasoning_effort: effort } : undefined,
@@ -620,11 +629,7 @@ export class Runtime {
     }
     const result = await this.rpc<ThreadStartResponse, "thread/start">(
       "thread/start",
-      {
-        ...overrides,
-        developerInstructions:
-          role?.instructions ?? (role ? undefined : managerInstructions),
-      },
+      overrides,
     );
     this.managed.set(result.thread.id, {
       readOnly,
