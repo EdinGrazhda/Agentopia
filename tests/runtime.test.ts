@@ -50,6 +50,9 @@ readline.on('line', line => {
     case 'initialize': respond({}); break;
     case 'thread/resume':
     case 'thread/start':
+      if (process.env.AGENTOPIA_CAPTURE_ROUTING) {
+        require('node:fs').writeFileSync('routing.json', JSON.stringify(params));
+      }
       respond({thread:{id:parent,status:{type:'idle'}}, sandbox:{type:'readOnly',networkAccess:false}, approvalPolicy:'on-request', model: JSON.stringify({sandbox: params.sandbox, approvalPolicy: params.approvalPolicy}), reasoningEffort:'medium'}); break;
     case 'thread/read':
       respond({thread:{id:params.threadId, cwd: params.threadId === 'foreign-thread' ? '/' : process.cwd(), source:'appServer'}});
@@ -125,6 +128,45 @@ describe("Codex stdio runtime", () => {
     await rm(directory, { force: true, recursive: true });
   });
 
+  it.each([false, true])(
+    "routes only the main session to the installed coordinator (resume=%s)",
+    async (resume) => {
+      vi.stubEnv("AGENTOPIA_CAPTURE_ROUTING", "1");
+      const { readFile } = await import("node:fs/promises");
+      const start = async (role?: string) => {
+        await runtime.start({
+          role,
+          resume: resume ? "main-thread" : undefined,
+        });
+        return JSON.parse(
+          await readFile(join(directory, "routing.json"), "utf8"),
+        );
+      };
+      expect((await start()).developerInstructions).toContain(
+        "main project orchestrator",
+      );
+      await mkdir(join(directory, "agents"));
+      await writeFile(
+        join(directory, "agents", "master-orchestrator.toml"),
+        'name="master-orchestrator"\ndescription="Coordinator"\ndeveloper_instructions="USE QUEUE"\nmodel="unexpected"\nsandbox_mode="read-only"',
+      );
+      await writeFile(
+        join(directory, "agents", "worker.toml"),
+        'name="worker"\ndescription="Worker"\ndeveloper_instructions="WORK ONLY"',
+      );
+      const main = await start();
+      expect(main.developerInstructions).toContain("USE QUEUE");
+      expect(main.model).toBeUndefined();
+      expect(main.sandbox).toBeUndefined();
+      expect((await start("worker")).developerInstructions).toBe(
+        resume ? undefined : "WORK ONLY",
+      );
+      if (resume)
+        expect(
+          (await start("Resumed session")).developerInstructions,
+        ).toBeUndefined();
+    },
+  );
   it.each([false, true])(
     "updates permissions on an attached session (resume=%s)",
     async (resume) => {
