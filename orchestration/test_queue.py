@@ -81,6 +81,7 @@ class QueueTest(unittest.TestCase):
     def test_symlinks_are_rejected(self):
         (self.root / "link").symlink_to("/tmp", target_is_directory=True)
         self.plan(self.task("a", ["link/file"]), ok=False)
+        self.run_queue("status")
         (self.root / ".agentopia-queue").rename(self.root / "real-queue")
         (self.root / ".agentopia-queue").symlink_to("real-queue", target_is_directory=True)
         self.run_queue("status", ok=False)

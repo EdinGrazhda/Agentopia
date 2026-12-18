@@ -122,10 +122,7 @@ def process(args, runs):
     if args.command == "plan":
         if run_id in runs:
             raise ValueError("A run with this ID already exists")
-        raw = sys.stdin.read(1048577)
-        if len(raw) > 1048576:
-            raise ValueError("Plan exceeds the 1 MiB input limit")
-        runs[run_id] = new_run(run_id, json.loads(raw))
+        runs[run_id] = args.plan
         return runs[run_id]
     if run_id not in runs:
         raise ValueError("Unknown run")
@@ -232,7 +229,13 @@ def main():
             sub.add_argument("reason")
             sub.add_argument("role", nargs="?")
     try:
-        result = transaction(parser.parse_args())
+        args = parser.parse_args()
+        if args.command == "plan":
+            raw = sys.stdin.buffer.read(1048577)
+            if len(raw) > 1048576:
+                raise ValueError("Plan exceeds the 1 MiB input limit")
+            args.plan = new_run(identifier(args.run), json.loads(raw))
+        result = transaction(args)
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     except (ValueError, OSError) as exc:
         print(json.dumps({"error": str(exc)}, separators=(",", ":")), file=sys.stderr)

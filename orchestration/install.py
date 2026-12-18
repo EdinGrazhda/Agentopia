@@ -81,10 +81,24 @@ def main():
         backup = data / "instructions.before-install"
         if not backup.exists():
             write(backup, original, 0o600)
-    for path, content in files.items():
-        write(path, content, 0o700 if path.name == "master-orchestrator" else 0o600)
-    write(guide, updated, guide.stat().st_mode & 0o777 if guide.exists() else 0o600)
-    write(manifest, json.dumps(state).encode(), 0o600)
+    # Restore earlier replacements if a later destination fails.
+    changes = [(p, content, 0o700 if p.name == "master-orchestrator" else 0o600)
+               for p, content in files.items()]
+    changes.append((guide, updated, guide.stat().st_mode & 0o777 if guide.exists() else 0o600))
+    changes.append((manifest, json.dumps(state).encode(), 0o600))
+    replaced = []
+    try:
+        for path, content, mode in changes:
+            previous = (path.read_bytes(), path.stat().st_mode & 0o777) if path.exists() else None
+            write(path, content, mode)
+            replaced.append((path, previous))
+    except OSError:
+        for path, previous in reversed(replaced):
+            if previous is None:
+                path.unlink()
+            else:
+                write(path, *previous)
+        raise
     print(f"Installed master-orchestrator for {home}")
 
 

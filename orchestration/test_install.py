@@ -45,6 +45,26 @@ class Installation(unittest.TestCase):
         self.assertFalse(command.exists())
         self.assertFalse(role.exists())
 
+    def test_launcher_preserves_user_text_and_flags(self):
+        self.install()
+        command = self.home / ".local/bin/master-orchestrator"
+        stub = command.with_name("codex")
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        stub.chmod(0o700)
+        self.env["PATH"] = str(command.parent) + os.pathsep + self.env["PATH"]
+        request = "--sandbox example $(echo literal)"
+        result = subprocess.check_output([command, "exec", request],
+                                         env=self.env, text=True)
+        self.assertTrue(result.startswith("exec\n--\nAct as master-orchestrator"))
+        self.assertTrue(result.endswith(request + "\n"))
+
+    def test_failed_install_rolls_back(self):
+        (self.home / ".local").mkdir()
+        (self.home / ".local/bin").write_text("not a directory")
+        self.install(success=False)
+        self.assertFalse((self.config / "agents/master-orchestrator.toml").exists())
+        self.assertEqual(self.guide.read_text(), "Existing rules\n")
+
     def test_existing_user_role_is_preserved(self):
         role = self.config / "agents/master-orchestrator.toml"
         role.parent.mkdir()
