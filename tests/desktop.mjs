@@ -108,38 +108,48 @@ try {
   await page.screenshot({ path: "/tmp/agentopia-start.png" });
   await page.locator("nav").getByText("Agents", { exact: true }).click();
   await page.locator(".row").first().waitFor();
-  const editable = page
-    .locator(".row")
-    .filter({ hasText: "Add editable" })
-    .first();
-  if (first.catalog.agents.some((a) => a.sandbox === "workspace-write")) {
-    await editable.getByText("Add read-only").click();
-    await prompt.fill("Draft edit");
-    await page.getByText("New editable session").click();
-    await page.getByText("Independent · workspace edits").waitFor();
-    assert.equal(await prompt.inputValue(), "Draft edit");
-    const { state } = await snap();
-    assert.equal(state.jobs.length, 0);
-    assert.equal(state.people[1].readOnly, true);
-    assert.equal(state.people[2].readOnly, false);
-    assert.equal(state.people[1].role, state.people[2].role);
+  const agents = page.locator("nav").getByText("Agents", { exact: true });
+  const role =
+    first.catalog.agents.find((a) => a.sandbox === "read-only") ??
+    first.catalog.agents[0];
+  const permissions = page.getByLabel("Permissions for " + role.name, {
+    exact: true,
+  });
+  const row = page.locator(".row").filter({ has: permissions });
+  const remove = async (count) => {
     await page.getByRole("button", { name: "Remove session" }).click();
-    await until(({ state }) => state.people.length === 2);
-    await page.locator("nav").getByText("Agents", { exact: true }).click();
-    await editable.getByText("Add editable").click();
-    await page.getByText("Independent · workspace edits").waitFor();
-    await page.getByRole("button", { name: "Remove session" }).click();
-    await until(({ state }) => state.people.length === 2);
-    await page
-      .locator("aside")
-      .getByText(state.people[1].name, { exact: true })
-      .last()
-      .click();
-  } else {
-    await page.getByRole("button", { name: "Add read-only" }).first().click();
+    await until(({ state }) => state.people.length === count);
+  };
+  for (const agent of first.catalog.agents) {
+    const picker = page.getByLabel("Permissions for " + agent.name, {
+      exact: true,
+    });
+    assert.equal(await picker.inputValue(), agent.sandbox ?? "read-only");
+    assert.equal(await picker.locator("option").count(), 3);
   }
-  await page.getByRole("button", { name: "Remove session" }).click();
-  await until(({ state }) => state.people.length === 1);
+  await permissions.selectOption("read-only");
+  await row.getByText("Add agent").click();
+  await prompt.fill("Draft edit");
+  await page.getByText("New editable session").click();
+  await page.getByText("Independent · workspace edits").waitFor();
+  assert.equal(await prompt.inputValue(), "Draft edit");
+  const { state } = await snap();
+  assert.equal(state.jobs.length, 0);
+  assert.equal(state.people[1].readOnly, true);
+  assert.equal(state.people[2].readOnly, false);
+  assert.equal(state.people[2].access, "workspace-write");
+  assert.equal(state.people[1].role, state.people[2].role);
+  await remove(2);
+  await page.getByLabel("Focus office agent").selectOption(state.people[1].id);
+  await remove(1);
+  await agents.click();
+  await permissions.selectOption("full");
+  await row.getByText(/outside this project/).waitFor();
+  await row.getByText("Add agent").click();
+  await page.getByText("Independent · full access").waitFor();
+  assert.equal((await snap()).state.people[1].access, "full");
+  assert(!(await snap()).state.fullAccess);
+  await remove(1);
   await page.locator("nav").getByText("Office", { exact: true }).click();
   if (live) {
     await send(
@@ -186,6 +196,9 @@ try {
       await page.locator("nav").getByText("Workflows").click();
       await page.getByLabel("Assignee").selectOption(role);
       await page
+        .getByLabel("Permissions for " + role)
+        .selectOption("read-only");
+      await page
         .getByLabel("Prompt", { exact: true })
         .fill(
           "Read-only test. Reply only with READY. Do not run tools or delegate.",
@@ -203,16 +216,27 @@ try {
         Math.min(...workers.map((p) => p.end)),
     );
   } else {
-    await page.locator("nav").getByText("Workflows").click();
-    await page
-      .getByLabel("Prompt", { exact: true })
-      .fill("Backlog persistence check");
+    await agents.click();
+    assert.equal(await permissions.inputValue(), role.sandbox ?? "read-only");
+    await permissions.selectOption("full");
+    await row.getByText("Assign").click();
+    assert.equal(await permissions.inputValue(), "full");
+    await page.getByLabel("Assignee").selectOption("");
+    await page.getByLabel("Assignee").selectOption(role.name);
+    assert.equal(await permissions.inputValue(), role.sandbox ?? "read-only");
+    await permissions.selectOption("workspace-write");
+    await prompt.fill("Backlog persistence check");
     await page.getByText("Backlog", { exact: true }).click();
     await page.locator(".card").waitFor();
   }
   await app.close();
   await launch();
   assert.equal((await snap()).state.jobs.length, live ? 4 : 1);
+  if (!live) {
+    const job = (await snap()).state.jobs[0];
+    assert.equal(job.access, "workspace-write");
+    assert.equal(job.readOnly, false);
+  }
   if (live) {
     await send("Reply only RESUMED. No tools or delegation.");
     const final = await waitJobs(5);

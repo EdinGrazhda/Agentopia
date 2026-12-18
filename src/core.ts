@@ -1,5 +1,19 @@
 import type { Person, Update, Approval, Catalog } from "./types";
+export const accessModes = ["read-only", "workspace-write", "full"] as const;
+export type Access = (typeof accessModes)[number];
+
+// Sessions created before per-worker permissions follow the project setting.
+export function usesFullAccess(
+  worker: { access?: Access; readOnly?: boolean },
+  projectFull = false,
+) {
+  return (
+    !worker.readOnly && (worker.access ? worker.access === "full" : projectFull)
+  );
+}
+
 export interface Job {
+  access?: Access;
   id: string;
   text: string;
   images?: string[];
@@ -16,6 +30,7 @@ export interface Job {
   end?: number;
 }
 export type Member = Person & {
+  access?: Access;
   thread?: string;
   readOnly?: boolean;
   end?: number;

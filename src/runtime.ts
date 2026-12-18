@@ -22,6 +22,7 @@ import type { ModelListResponse } from "../protocol/v2/ModelListResponse";
 import type { SkillsListResponse } from "../protocol/v2/SkillsListResponse";
 import type { ListMcpServerStatusResponse } from "../protocol/v2/ListMcpServerStatusResponse";
 import type { UserInput } from "../protocol/v2/UserInput";
+import { usesFullAccess, type Access } from "./core";
 import type { Catalog, Definition, Person, Update } from "./types";
 
 type Method = ClientRequest["method"];
@@ -232,6 +233,7 @@ export class Runtime {
       defaults?: Pick<ThreadStartResponse, "sandbox" | "approvalPolicy">;
       fullAccess?: boolean;
       readOnly?: boolean;
+      access?: Access;
     }
   >();
   private children = new Map<string, Person>();
@@ -536,6 +538,7 @@ export class Runtime {
       role?: string;
       resume?: string;
       readOnly?: boolean;
+      access?: Access;
     } = {},
   ) {
     const role = options.role
@@ -544,12 +547,19 @@ export class Runtime {
     if (options.role && !role && !options.resume)
       throw new Error("The selected agent definition is no longer installed.");
     const effort = options.effort ?? role?.effort;
-    const readOnly = options.readOnly || role?.sandbox === "read-only";
+    const access = options.access;
+    const readOnly =
+      options.readOnly || (access ?? role?.sandbox) === "read-only";
     const overrides = {
       cwd: this.cwd,
       model: options.model ?? role?.model,
       config: effort ? { model_reasoning_effort: effort } : undefined,
-      sandbox: readOnly ? ("read-only" as const) : role?.sandbox,
+      // Full access is requested per turn, never during thread creation.
+      sandbox: readOnly
+        ? ("read-only" as const)
+        : access
+          ? ("workspace-write" as const)
+          : role?.sandbox,
     };
     if (options.resume) {
       const { thread } = await this.rpc<ThreadReadResponse, "thread/read">(
@@ -570,7 +580,11 @@ export class Runtime {
         throw new Error(
           "Native subagent conversations are read-only. Relay instructions via the parent.",
         );
-      const resumed = { readOnly, active: undefined as string | undefined };
+      const resumed = {
+        readOnly,
+        access,
+        active: undefined as string | undefined,
+      };
       this.managed.set(options.resume, resumed);
       const result = await this.rpc<ThreadResumeResponse, "thread/resume">(
         "thread/resume",
@@ -614,6 +628,7 @@ export class Runtime {
     );
     this.managed.set(result.thread.id, {
       readOnly,
+      access,
       defaults: {
         sandbox: result.sandbox,
         approvalPolicy: result.approvalPolicy,
@@ -666,7 +681,7 @@ export class Runtime {
       } else {
         // Turn overrides persist on the thread. Restore the original server
         // settings explicitly when leaving full access, even on a reused thread.
-        const full = fullAccess && !state.readOnly;
+        const full = usesFullAccess(state, fullAccess);
         if (
           (full || state.fullAccess) &&
           (!state.defaults?.sandbox || !state.defaults.approvalPolicy)

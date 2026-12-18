@@ -49,7 +49,15 @@ Click a subagent or worker in the office to see **Work pipeline** in the right i
 
 ## Project permissions
 
-Changing **Settings → Project permissions** applies to the next new turn, including in existing conversations. Full access requests unrestricted file, network and command access without routine prompts for editable agents. Returning to Codex defaults restores the session’s original policies. Read-only workers remain restricted. Steering a running turn keeps its permissions. Pending decisions and mandatory human reviews still need a response.
+Choose permissions in **Agents** or **Workflows** when creating an independent session. Each role starts with its configured read-only or workspace setting. Roles without either setting start read-only. The selection stays with that session across restarts. It does not change the role file or other agents.
+
+| Mode | Access |
+| --- | --- |
+| Read-only | Inspect files. Agentopia blocks approvals to leave the sandbox. |
+| Workspace edit | Edit project files under the Codex workspace sandbox. Operations beyond it may need approval. |
+| Full access | Request unrestricted commands, file and network access without routine approval. |
+
+The role’s written instructions and mandatory Codex restrictions still apply. Reassigning a queued task resets its permissions to the new role’s default. **Settings → Project permissions** controls Codex and older editable sessions on their next turn. Running turns and pending requests keep their permissions.
 
 ## Code Review
 
@@ -71,7 +79,7 @@ When Terminal prints a recognized local server address, **Preview** opens automa
 
 ## Parallel work
 
-- **Agents** discovers global role files. Choose **Add editable** for a role with `workspace-write` to edit project files, or **Add read-only** for inspection. From a read-only worker, **New editable session** opens a separate chat with your draft or last task text for review. Resend any previous attachments. Under **Workflows**, uncheck **Read-only independent worker** for edits. Roles configured as read-only stay restricted. The same role may have multiple sessions.
+- In **Agents**, select permissions and choose **Add agent** to open a new chat or **Assign** to prepare a workflow. From a read-only worker, **New editable session** opens a separate workspace-edit chat with your draft or last task text for review. Reattach previous files or images if needed.
 - Save prompt templates and optional model presets per project. Select dependencies and require review where appropriate. A reviewed task releases its dependants when you accept it. Reassign queued tasks from **Tasks**. Pausing keeps running work intact.
 - Use **Settings → Create worktree** to create an independent branch named agentopia/NAME from HEAD. It opens as a new project. Uncommitted edits stay in the original checkout. **Git** refreshes status, checks for overlapping changed paths among open worktrees and shows tracked changes. Resolve conflicts, review and integrate explicitly with Git.
 - **CLI** opens a separate interactive Codex process with its own terminal prompts. It holds the scheduling slot for that project until it exits. The office's structured event stream covers App Server conversations. The app does not infer tasks or approval decisions from terminal text.

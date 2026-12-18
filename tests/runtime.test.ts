@@ -156,6 +156,37 @@ describe("Codex stdio runtime", () => {
       );
     },
   );
+  it.each([
+    ["read-only", "workspace-write", "read-only", true, "default"],
+    ["workspace-write", "read-only", "workspace-write", true, "default"],
+    ["full", "read-only", "workspace-write", false, "full"],
+  ] as const)(
+    "pins %s independently of role and project on start and resume",
+    async (access, mode, sandbox, projectFull, policy) => {
+      await mkdir(join(directory, "agents"));
+      await writeFile(
+        join(directory, "agents", "worker.toml"),
+        `name = "worker"\ndescription = "Worker"\nsandbox_mode = "${mode}"`,
+      );
+      for (const resume of [undefined, "main-thread"]) {
+        events.length = 0;
+        const id = await runtime.start({ role: "worker", access, resume });
+        await vi.waitFor(() =>
+          expect(
+            events.some((e) => e.model === JSON.stringify({ sandbox })),
+          ).toBe(true),
+        );
+        await runtime.send(
+          id,
+          "Policy " + policy,
+          undefined,
+          undefined,
+          [],
+          projectFull,
+        );
+      }
+    },
+  );
   it("keeps read-only workers restricted with full access selected", async () => {
     const id = await runtime.start({ readOnly: true });
     await runtime.send(id, "Policy default", undefined, undefined, [], true);

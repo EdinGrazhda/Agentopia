@@ -38,7 +38,14 @@ import {
 } from "lucide-react";
 import Office, { Portrait } from "./Office";
 import type { Snapshot, Member } from "./core";
-import { running, categories } from "./core";
+import type { Definition } from "./types";
+import {
+  running,
+  categories,
+  accessModes,
+  usesFullAccess,
+  type Access,
+} from "./core";
 import type { Action } from "./rpc";
 import "./style.css";
 const pages = {
@@ -120,6 +127,75 @@ function App() {
     </>
   );
 }
+const accessNames = {
+  "read-only": "Read-only",
+  "workspace-write": "Workspace edit",
+  full: "Full access",
+};
+function AccessPicker({
+  role,
+  value,
+  onChange,
+}: {
+  role: Definition;
+  value: Access;
+  onChange: (mode: Access) => void;
+}) {
+  return (
+    <select
+      aria-label={`Permissions for ${role.name}`}
+      value={value}
+      onChange={(e) => onChange(e.target.value as Access)}
+    >
+      {accessModes.map((mode) => (
+        <option key={mode} value={mode}>
+          {accessNames[mode]}
+          {mode === (role.sandbox ?? "read-only") ? " (default)" : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function AccessWarning() {
+  return (
+    <p className="warn" role="status">
+      Full access allows commands, network access and edits outside this project
+      without routine approval.
+    </p>
+  );
+}
+
+function AgentRow({
+  role,
+  add,
+  assign,
+}: {
+  role: Definition;
+  add: (access: Access) => void;
+  assign: (access: Access) => void;
+}) {
+  const [access, setAccess] = useState<Access>(role.sandbox ?? "read-only");
+  return (
+    <div className="row">
+      <section>
+        <b>{role.name}</b>
+        <small>
+          {role.model} {role.effort}
+        </small>
+        <i />
+        <AccessPicker role={role} value={access} onChange={setAccess} />
+        <button onClick={() => add(access)}>Add agent</button>
+        <button onClick={() => assign(access)}>
+          Assign <ChevronRight />
+        </button>
+      </section>
+      {access === "full" && <AccessWarning />}
+      {role.description}
+    </div>
+  );
+}
+
 function Workspace({
   snap,
   act,
@@ -158,7 +234,7 @@ function Workspace({
     [model, M] = useState(""),
     [effort, E] = useState(""),
     [deps, D] = useState<string[]>([]),
-    [ro, A] = useState(true),
+    [workflowAccess, setWorkflowAccess] = useState<Access>(),
     [review, V] = useState(false),
     [filter, Q] = useState(""),
     [name, N] = useState(""),
@@ -182,6 +258,7 @@ function Workspace({
     P("Office");
     T("Conversation");
     R("");
+    setWorkflowAccess(undefined);
     D([]);
     M("");
     E("");
@@ -240,7 +317,7 @@ function Workspace({
       model: page === "Settings" ? "" : model,
       effort: page === "Settings" ? "" : effort,
       deps: page === "Workflows" ? deps : [],
-      readOnly: ro,
+      access: page === "Workflows" && role ? selectedAccess : undefined,
       review: page === "Workflows" && review,
       backlog,
     });
@@ -249,7 +326,10 @@ function Workspace({
       setImages([]);
       setMention(null);
       D([]);
-      if (page === "Workflows") P("Tasks");
+      if (page === "Workflows") {
+        setWorkflowAccess(undefined);
+        P("Tasks");
+      }
       T("Conversation");
     }
   };
@@ -308,14 +388,10 @@ function Workspace({
     };
   }
   const sessionRole = c?.agents.find((a) => a.name === p.role);
-  const roleLocked =
-    c?.agents.find((a) => a.name === role)?.sandbox === "read-only";
-  const addWorker = async (
-    name: string,
-    readOnly: boolean,
-    copyTask = false,
-  ) => {
-    const id = await act({ op: "add", id: name, readOnly });
+  const workflowRole = c?.agents.find((a) => a.name === role);
+  const selectedAccess = workflowAccess ?? workflowRole?.sandbox ?? "read-only";
+  const addWorker = async (name: string, access: Access, copyTask = false) => {
+    const id = await act({ op: "add", id: name, access });
     if (typeof id !== "string") return;
     select(id);
     if (copyTask) {
@@ -730,41 +806,25 @@ function Workspace({
             </section>
             {page === "Agents" && (
               <p>
-                Specialists start when you assign them work. Codex can also
-                spawn agents when its instructions and current policy allow it.
+                Choose permissions for each new session. Add agent opens a chat.
+                Assign opens Workflows with the same permissions.
               </p>
             )}
             {page === "Agents" &&
               c?.agents
                 .filter((a) => match(a.name + " " + a.description))
                 .map((a) => (
-                  <div className="row" key={a.name}>
-                    <section>
-                      <b>{a.name}</b>
-                      <small>
-                        {a.model} {a.effort}
-                      </small>
-                      <i />
-                      {a.sandbox === "workspace-write" && (
-                        <button onClick={() => addWorker(a.name, false)}>
-                          {s.fullAccess ? "Add full access" : "Add editable"}
-                        </button>
-                      )}
-                      <button onClick={() => addWorker(a.name, true)}>
-                        Add read-only
-                      </button>
-                      <button
-                        onClick={() => {
-                          P("Workflows");
-                          R(a.name);
-                          F("");
-                        }}
-                      >
-                        Assign <ChevronRight />
-                      </button>
-                    </section>
-                    {a.description}
-                  </div>
+                  <AgentRow
+                    key={a.name + "/" + a.sandbox}
+                    role={a}
+                    add={(access) => addWorker(a.name, access)}
+                    assign={(access) => {
+                      P("Workflows");
+                      R(a.name);
+                      setWorkflowAccess(access);
+                      F("");
+                    }}
+                  />
                 ))}
             {page === "Workflows" && (
               <>
@@ -772,7 +832,10 @@ function Workspace({
                   <select
                     aria-label="Assignee"
                     value={role}
-                    onChange={(e) => R(e.target.value)}
+                    onChange={(e) => {
+                      R(e.target.value);
+                      setWorkflowAccess(undefined);
+                    }}
                   >
                     {roles}
                   </select>
@@ -790,22 +853,18 @@ function Workspace({
                   )}
                   {models}
                 </section>
-                {role && (
-                  <p>
-                    <input
-                      type="checkbox"
-                      checked={roleLocked || ro}
-                      disabled={roleLocked}
-                      aria-label="Read-only independent worker"
-                      onChange={(e) => A(e.target.checked)}
-                    />{" "}
-                    Read-only independent worker ·{" "}
-                    {roleLocked
-                      ? "Required by this role"
-                      : ro
-                        ? "Uncheck to allow edits"
-                        : "Project permissions apply"}
-                  </p>
+                {workflowRole && (
+                  <>
+                    <section>
+                      Session permissions
+                      <AccessPicker
+                        role={workflowRole}
+                        value={selectedAccess}
+                        onChange={setWorkflowAccess}
+                      />
+                    </section>
+                    {selectedAccess === "full" && <AccessWarning />}
+                  </>
                 )}
                 {command}
                 <section>
@@ -897,6 +956,7 @@ function Workspace({
                         .map((j) => (
                           <div key={j.id} className="card">
                             <p>{j.text.slice(0, 240)}</p>
+                            {j.access && <small>{accessNames[j.access]}</small>}
                             {j.owner && (
                               <button onClick={() => select(j.owner!)}>
                                 {owner(j.owner)}
@@ -1029,7 +1089,10 @@ function Workspace({
                 {s.pending.map((a) => (
                   <div className="row" key={a.key}>
                     <b>{owner(a.id)}</b>
-                    {s.fullAccess && (
+                    {usesFullAccess(
+                      s.people.find((person) => person.id === a.id) ?? {},
+                      s.fullAccess,
+                    ) && (
                       <p>
                         Full access cannot change a pending request. Review this
                         operation before deciding.
@@ -1102,16 +1165,16 @@ function Workspace({
                   </select>
                 </section>
                 <p>
-                  Full access allows editable sessions to run commands and
-                  access files and the network without routine approvals.
-                  Changes apply on the next turn. Running tasks and pending
-                  requests keep their original settings. Read-only workers and
-                  the separate CLI are unaffected. Codex may still require human
-                  review.
+                  Project permissions apply to Codex and older editable sessions
+                  on the next turn. New independent agents keep their selected
+                  permissions. Full access allows file and network access and
+                  commands without routine approvals. Running turns, pending
+                  requests and the separate CLI are unaffected.
                 </p>
                 {s.jobs.some(
                   (j) =>
                     running(j) &&
+                    !j.access &&
                     !j.readOnly &&
                     j.requestedFullAccess !== undefined &&
                     j.requestedFullAccess !== !!s.fullAccess,
@@ -1239,28 +1302,29 @@ function Workspace({
             : p.kind === "worker"
               ? p.readOnly
                 ? "Independent · read-only"
-                : s.fullAccess
+                : usesFullAccess(p, s.fullAccess)
                   ? "Independent · full access"
-                  : sessionRole?.sandbox === "workspace-write"
+                  : p.access === "workspace-write" ||
+                      sessionRole?.sandbox === "workspace-write"
                     ? "Independent · workspace edits"
                     : "Independent session"
               : "Main orchestrator"}
         </label>
-        {p.kind === "worker" &&
-          p.readOnly &&
-          sessionRole?.sandbox === "workspace-write" && (
-            <>
-              <small>
-                This session cannot edit files. Open a new session and review
-                the draft before sending. Chat history stays here.
-              </small>
-              <button onClick={() => addWorker(sessionRole.name, false, true)}>
-                {s.fullAccess
-                  ? "New full access session"
-                  : "New editable session"}
-              </button>
-            </>
-          )}
+        {p.kind === "worker" && p.readOnly && sessionRole && (
+          <>
+            <small>
+              This session cannot edit files. Open a new session and review the
+              draft before sending. Chat history stays here.
+            </small>
+            <button
+              onClick={() =>
+                addWorker(sessionRole.name, "workspace-write", true)
+              }
+            >
+              New editable session
+            </button>
+          </>
+        )}
         {p.meeting && <small>In meeting · waiting for collaborators</small>}
         {p.parent && (
           <button onClick={() => select(p.parent!)}>

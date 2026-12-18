@@ -1,4 +1,4 @@
-import { categories } from "./core";
+import { categories, accessModes } from "./core";
 import { z } from "zod";
 const id = z.string().max(4096),
   text = z.string().min(1).max(32000),
@@ -28,7 +28,11 @@ export const schema = z
       op: z.enum(["resume", "interrupt", "switch", "removeSession"]),
       id,
     }),
-    z.object({ op: z.literal("add"), id: id.min(1), readOnly: z.boolean() }),
+    z.object({
+      op: z.literal("add"),
+      id: id.min(1),
+      access: z.enum(accessModes),
+    }),
     z.object({
       op: z.literal("answer"),
       id,
@@ -91,7 +95,7 @@ export const schema = z
         .optional(),
       id,
       role: id,
-      readOnly: z.boolean(),
+      access: z.enum(accessModes).optional(),
       review: z.boolean(),
       backlog: z.boolean(),
       deps: z.array(id).max(100),

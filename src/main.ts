@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Runtime } from "./runtime";
 import {
+  usesFullAccess,
   conflicts,
   type Checkout,
   initial,
@@ -203,6 +204,7 @@ class Project {
       effort: j?.effort,
       role: p.kind === "worker" ? p.role : undefined,
       readOnly: p.readOnly,
+      access: p.access,
     });
     p.thread = thread;
     this.attached.add(thread);
@@ -223,6 +225,7 @@ class Project {
           status: "available",
           task: "",
           readOnly: j.readOnly,
+          access: j.access,
         };
         this.s.people.push(p);
         j.owner = p.id;
@@ -249,7 +252,7 @@ class Project {
       });
       this.save();
       this.changed();
-      j.requestedFullAccess = !!this.s.fullAccess && !p.readOnly;
+      j.requestedFullAccess = usesFullAccess(p, this.s.fullAccess);
       await this.runtime.send(
         id,
         j.text,
@@ -340,7 +343,7 @@ class Project {
         this.cli?.close();
         return;
       case "add": {
-        const role = checkRole(a.id);
+        checkRole(a.id);
         const worker: Member = {
           id: randomUUID(),
           role: a.id,
@@ -348,7 +351,8 @@ class Project {
           name: a.id,
           status: "available",
           task: "",
-          readOnly: a.readOnly || role?.sandbox === "read-only",
+          access: a.access,
+          readOnly: a.access === "read-only",
         };
         s.people.push(worker);
         this.changed();
@@ -540,10 +544,10 @@ class Project {
           if (job.stage === "Completed") throw Error("Create a follow-up task");
           if (a.role !== undefined) {
             const role = checkRole(a.role);
-            if (role?.sandbox === "read-only") job.readOnly = true;
+            job.access = a.role ? (role?.sandbox ?? "read-only") : undefined;
+            job.readOnly = job.access === "read-only";
             job.owner = a.role ? undefined : "main";
             job.role = a.role;
-            if (!a.role) job.readOnly = false;
           }
           job.stage = a.stage;
           job.turn = undefined;
@@ -645,6 +649,10 @@ class Project {
           apply(s, { id: p.id, type: "user", text });
           break;
         }
+        // A message cannot change an existing session's permissions.
+        const access = p
+          ? p.access
+          : (a.access ?? role?.sandbox ?? "read-only");
         s.jobs.push({
           id: randomUUID(),
           text,
@@ -653,9 +661,8 @@ class Project {
           owner: p?.id,
           stage: a.backlog ? "Backlog" : "Ready",
           deps: a.deps,
-          readOnly: p
-            ? !!p.readOnly
-            : a.readOnly || role?.sandbox === "read-only",
+          access,
+          readOnly: p ? !!p.readOnly : access === "read-only",
           review: a.review,
           model: a.model || undefined,
           effort: a.effort || undefined,
