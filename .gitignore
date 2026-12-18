@@ -8,3 +8,6 @@ release/
 *.png
 playwright-report/
 test-results/
+
+__pycache__/
+.agentopia-queue/
