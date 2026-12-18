@@ -122,6 +122,7 @@ strong svg {
   color: var(--blue);
 }
 small,
+.access-description,
 time,
 dt {
   color: var(--muted);

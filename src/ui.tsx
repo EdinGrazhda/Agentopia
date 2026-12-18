@@ -132,6 +132,14 @@ const accessNames = {
   "workspace-write": "Workspace edit",
   full: "Full access",
 };
+const accessDescriptions: Record<Access, string> = {
+  "read-only": "Can read files and suggest edits. It cannot change files.",
+  "workspace-write":
+    "Can edit project files and run commands. Network access and edits outside the project may need approval.",
+  full: "Can run commands, access the network and edit files outside this project without routine approval.",
+};
+const accessDescriptionId = (role: Definition) =>
+  "access-" + encodeURIComponent(role.name);
 function AccessPicker({
   role,
   value,
@@ -144,6 +152,7 @@ function AccessPicker({
   return (
     <select
       aria-label={`Permissions for ${role.name}`}
+      aria-describedby={accessDescriptionId(role)}
       value={value}
       onChange={(e) => onChange(e.target.value as Access)}
     >
@@ -157,11 +166,20 @@ function AccessPicker({
   );
 }
 
-function AccessWarning() {
+function AccessDescription({
+  role,
+  value,
+}: {
+  role: Definition;
+  value: Access;
+}) {
   return (
-    <p className="warn" role="status">
-      Full access allows commands, network access and edits outside this project
-      without routine approval.
+    <p
+      id={accessDescriptionId(role)}
+      className={value === "full" ? "warn" : "access-description"}
+      role="status"
+    >
+      {accessDescriptions[value]}
     </p>
   );
 }
@@ -190,7 +208,7 @@ function AgentRow({
           Assign <ChevronRight />
         </button>
       </section>
-      {access === "full" && <AccessWarning />}
+      <AccessDescription role={role} value={access} />
       {role.description}
     </div>
   );
@@ -863,7 +881,10 @@ function Workspace({
                         onChange={setWorkflowAccess}
                       />
                     </section>
-                    {selectedAccess === "full" && <AccessWarning />}
+                    <AccessDescription
+                      role={workflowRole}
+                      value={selectedAccess}
+                    />
                   </>
                 )}
                 {command}

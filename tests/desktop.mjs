@@ -127,7 +127,16 @@ try {
     assert.equal(await picker.inputValue(), agent.sandbox ?? "read-only");
     assert.equal(await picker.locator("option").count(), 3);
   }
-  await permissions.selectOption("read-only");
+  const checkDescription = async (mode, pattern) => {
+    await permissions.selectOption(mode);
+    const description = page.locator(
+      "#" + (await permissions.getAttribute("aria-describedby")),
+    );
+    assert(await description.isVisible());
+    assert.match(await description.innerText(), pattern);
+  };
+  await checkDescription("workspace-write", /edit project files/);
+  await checkDescription("read-only", /cannot change files/);
   await row.getByText("Add agent").click();
   await prompt.fill("Draft edit");
   await page.getByText("New editable session").click();
@@ -143,8 +152,7 @@ try {
   await page.getByLabel("Focus office agent").selectOption(state.people[1].id);
   await remove(1);
   await agents.click();
-  await permissions.selectOption("full");
-  await row.getByText(/outside this project/).waitFor();
+  await checkDescription("full", /outside this project/);
   await row.getByText("Add agent").click();
   await page.getByText("Independent · full access").waitFor();
   assert.equal((await snap()).state.people[1].access, "full");
@@ -224,7 +232,9 @@ try {
     await page.getByLabel("Assignee").selectOption("");
     await page.getByLabel("Assignee").selectOption(role.name);
     assert.equal(await permissions.inputValue(), role.sandbox ?? "read-only");
-    await permissions.selectOption("workspace-write");
+    await checkDescription("read-only", /cannot change files/);
+    await checkDescription("full", /outside this project/);
+    await checkDescription("workspace-write", /edit project files/);
     await prompt.fill("Backlog persistence check");
     await page.getByText("Backlog", { exact: true }).click();
     await page.locator(".card").waitFor();
