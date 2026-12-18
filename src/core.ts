@@ -9,6 +9,7 @@ export interface Job {
   readOnly: boolean;
   owner?: string;
   review?: boolean;
+  requestedFullAccess?: boolean;
   model?: string;
   effort?: string;
   turn?: string;
@@ -45,6 +46,8 @@ export type Snapshot = {
   autoAccept?: boolean;
   conflicts?: string[];
   cli?: boolean;
+  shell?: boolean;
+  server?: { url: string; id: string };
   state?: OfficeState;
   catalog?: Catalog;
   recent: string[];
@@ -75,7 +78,55 @@ export const initial = (cwd: string): OfficeState => ({
   templates: [],
   budget: 0,
 });
+// Older builds treated reverse subAgentActivity reports as new children. The
+// original thread survives, but the local owner ID and parent may be wrong.
+function restoreOwners(s: OfficeState) {
+  function reclaim(p: Member, id: string, role: string) {
+    const old = p.id;
+    p.id = id;
+    p.kind = id === "main" ? "main" : "worker";
+    p.name = id === "main" ? "Codex" : role;
+    p.role = role;
+    delete p.parent;
+    for (const child of s.people) if (child.parent === old) child.parent = id;
+    for (const e of s.events) if (e.id === old) e.id = id;
+    for (const j of s.jobs) if (j.owner === old) j.owner = id;
+  }
+  const thread = s.events.findLast(
+    (e) => e.id === "main" && e.session,
+  )?.session;
+  const main =
+    s.people.find((p) => p.id === "main") ??
+    s.people.find((p) => p.kind === "main") ??
+    s.people.find((p) => thread && p.thread === thread && p.kind === "native");
+  if (main) reclaim(main, "main", "Orchestrator");
+  else s.people.unshift(initial(s.cwd).people[0]);
+  s.hiddenPeople = s.hiddenPeople?.filter(
+    (id) => id !== "main" && id !== main?.thread,
+  );
+  for (const p of s.people) {
+    if (
+      p.kind !== "native" ||
+      p.name !== "/root" ||
+      p.readOnly === undefined ||
+      !p.task
+    )
+      continue;
+    const matches = s.jobs.filter(
+      (j) =>
+        j.owner &&
+        j.role &&
+        j.text === p.task &&
+        j.readOnly === p.readOnly &&
+        !s.hiddenPeople?.includes(j.owner) &&
+        !s.people.some((a) => a.id === j.owner),
+    );
+    if (matches.length === 1) reclaim(p, matches[0].owner!, matches[0].role);
+  }
+}
+
 export function restore(s: OfficeState) {
+  restoreOwners(s);
   s.pending = [];
   for (const p of s.people) delete p.meeting;
   for (const j of s.jobs) if (running(j)) j.stage = "Blocked";
@@ -106,7 +157,7 @@ export function ready(s: OfficeState) {
 }
 export function removeSession(s: OfficeState, id: string) {
   const person = s.people.find((p) => p.id === id);
-  if (!person || person.kind === "main")
+  if (id === "main" || !person || person.kind === "main")
     throw Error("The main session cannot be removed.");
   if (
     ![
@@ -171,7 +222,11 @@ export function apply(s: OfficeState, u: Update) {
     s.people.push(p);
   }
   if (!p) return;
-  if (u.child) Object.assign(p, u.child);
+  if (u.child) {
+    if (p.kind !== "native" || p.id === "main") return;
+    const { id, kind, parent, ...metadata } = u.child;
+    Object.assign(p, metadata);
+  }
   const j = s.jobs.find((j) => j.owner === u.id && running(j));
   if (u.turn && j && j.turn && u.turn !== j.turn) return;
   if (j && u.turn && u.type === "started") j.turn = u.turn;

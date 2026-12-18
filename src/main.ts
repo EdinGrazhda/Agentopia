@@ -1,5 +1,5 @@
 import { reviewGit } from "./gitReview";
-import { launchCli } from "./pty";
+import { launchTerminal } from "./pty";
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from "electron";
 import { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
@@ -79,6 +79,8 @@ function snapshot(): Snapshot {
         )
       : [],
     cli: !!current?.cli,
+    shell: !!current?.shell,
+    server: current?.server,
     autoAccept: current?.runtime.autoAccept,
     state: current?.s,
     catalog: current?.catalog,
@@ -94,7 +96,9 @@ function snapshot(): Snapshot {
 }
 class Project {
   s: OfficeState;
-  cli?: ReturnType<typeof launchCli>;
+  cli?: ReturnType<typeof launchTerminal>;
+  shell?: ReturnType<typeof launchTerminal>;
+  server?: Snapshot["server"];
   runtime: Runtime;
   catalog?: Catalog;
   info = "Connecting to Codex…";
@@ -199,7 +203,6 @@ class Project {
       effort: j?.effort,
       role: p.kind === "worker" ? p.role : undefined,
       readOnly: p.readOnly,
-      fullAccess: this.s.fullAccess,
     });
     p.thread = thread;
     this.attached.add(thread);
@@ -246,7 +249,15 @@ class Project {
       });
       this.save();
       this.changed();
-      await this.runtime.send(id, j.text, j.effort, j.model, j.images);
+      j.requestedFullAccess = !!this.s.fullAccess && !p.readOnly;
+      await this.runtime.send(
+        id,
+        j.text,
+        j.effort,
+        j.model,
+        j.images,
+        j.requestedFullAccess,
+      );
     } catch (e) {
       if (p.thread) this.attached.delete(p.thread);
       this.receive({
@@ -266,19 +277,39 @@ class Project {
         throw Error("Unknown role");
     };
     switch (a.op) {
+      case "stopShell":
+        this.shell?.close();
+        return;
+      case "startShell":
       case "startCli": {
-        if (this.cli || s.paused || s.jobs.some(running) || s.pending.length)
+        const kind = a.op === "startShell" ? "shell" : "cli";
+        if (kind === "shell" && this.shell) return;
+        if (
+          kind === "cli" &&
+          (this.cli || s.paused || s.jobs.some(running) || s.pending.length)
+        )
           throw Error(
             "Resume scheduling and wait for active tasks before launching the CLI.",
           );
-        this.cli = launchCli(
+        this[kind] = launchTerminal(
           this.cwd,
+          kind,
           (data) => {
             if (current === this && !win.isDestroyed())
-              win.webContents.send("terminal", this.cwd, data);
+              win.webContents.send(
+                "terminal",
+                this.cwd,
+                data,
+                kind === "shell",
+              );
           },
           (code) => {
-            this.cli = undefined;
+            this[kind] = undefined;
+            if (kind === "shell") {
+              this.server = undefined;
+              refresh();
+              return;
+            }
             apply(s, {
               id: "main",
               type: "cli",
@@ -288,17 +319,21 @@ class Project {
             void this.scan();
             this.pump();
           },
+          (url) => {
+            this.server = { url, id: randomUUID() };
+            if (current === this) refresh();
+          },
         );
         break;
       }
       case "key":
-        this.cli?.term.write(a.input);
+        (a.shell ? this.shell : this.cli)?.term.write(a.input);
         return;
       case "resize":
-        this.cli?.term.resize(a.cols, a.rows);
+        (a.shell ? this.shell : this.cli)?.term.resize(a.cols, a.rows);
         return;
       case "repaint":
-        this.cli?.repaint();
+        (a.shell ? this.shell : this.cli)?.repaint();
         return;
       case "stopCli":
         this.cli?.close();
@@ -580,7 +615,11 @@ class Project {
             p.thread +
             "). Wait for that agent to respond and include its actual answer in your reply. If the agent is unavailable, report that.\n" +
             text;
+          const visited = new Set<string>();
           while (p?.kind === "native") {
+            if (visited.has(p.id))
+              throw Error("Invalid parent chain. Select Codex directly.");
+            visited.add(p.id);
             const parent: string | undefined = p.parent;
             p = s.people.find((q) => q.id === parent);
           }
@@ -593,7 +632,14 @@ class Project {
           !a.backlog &&
           !a.deps.length
         ) {
-          await this.runtime.send(p.thread, text, undefined, undefined, images);
+          await this.runtime.send(
+            p.thread,
+            text,
+            undefined,
+            undefined,
+            images,
+            s.fullAccess,
+          );
           apply(s, { id: p.id, type: "user", text });
           break;
         }
@@ -745,6 +791,7 @@ if (primary)
           "branches",
           "pushes",
           "startCli",
+          "startShell",
           "refresh",
           "resume",
           "send",
@@ -783,6 +830,7 @@ app.on("before-quit", () => {
     p.save();
     p.runtime.close();
     p.cli?.close();
+    p.shell?.close();
   }
   db?.close();
 });

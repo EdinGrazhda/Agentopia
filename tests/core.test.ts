@@ -167,3 +167,62 @@ it("removes only inactive agent sessions without losing task history", () => {
   expect(s.hiddenPeople).toContain("worker");
   expect(s.jobs[0].text).toBe("test");
 });
+
+it("repairs a managed thread overwritten by a child reporting /root", () => {
+  const s = initial("/one");
+  s.people[0].thread = "root-thread";
+  apply(s, { id: "main", type: "user", text: "original task" });
+  Object.assign(s.people[0], {
+    id: "root-thread",
+    name: "/root",
+    kind: "native",
+    parent: "child",
+  });
+  apply(s, { id: "child", type: "child", child: { parent: "root-thread" } });
+  apply(s, { id: "root-thread", type: "message", text: "reply" });
+  restore(s);
+  restore(s);
+  expect(s.people[0]).toMatchObject({
+    id: "main",
+    kind: "main",
+    name: "Codex",
+    role: "Orchestrator",
+    thread: "root-thread",
+  });
+  expect(s.people[0].parent).toBeUndefined();
+  expect(s.people[1].parent).toBe("main");
+  expect(s.events.map((e) => e.id)).toEqual(["main", "child", "main"]);
+  expect(() => removeSession(s, "main")).toThrow();
+});
+it("does not let child metadata overwrite managed identities or redirect parents", () => {
+  const s = initial("/one");
+  apply(s, { id: "sub", type: "child", child: { parent: "main" } });
+  apply(s, {
+    id: "main",
+    type: "child",
+    child: { id: "thread", kind: "native", parent: "sub", name: "/root" },
+    status: "error",
+  });
+  apply(s, {
+    id: "sub",
+    type: "status",
+    child: { id: "bad", parent: "sub", kind: "main", name: "Updated" },
+  });
+  expect(s.people[0]).toEqual(initial("/one").people[0]);
+  expect(s.people[1]).toMatchObject({
+    id: "sub",
+    parent: "main",
+    kind: "native",
+    name: "Updated",
+  });
+});
+it("always restores a missing main session and protects the reserved id", () => {
+  const s = initial("/one");
+  s.people[0].kind = "worker";
+  expect(() => removeSession(s, "main")).toThrow();
+  s.people = [];
+  s.hiddenPeople = ["main"];
+  restore(s);
+  expect(s.people).toEqual(initial("/one").people);
+  expect(s.hiddenPeople).not.toContain("main");
+});

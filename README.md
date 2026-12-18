@@ -19,7 +19,7 @@ Download the Debian package from the private GitHub release. Choose one installa
 - System installation with APT from the download directory
 
   ```sh
-  sudo apt install ./agentopia_0.2.0_amd64.deb
+  sudo apt install ./agentopia_0.2.7_amd64.deb
   ```
 
 - Per-user installation from this checkout with the package in release/
@@ -39,9 +39,17 @@ The per-user installer extracts a version into ~/.local/share/agentopia and regi
 5. Inspect **Approvals** before granting any request. A declined operation can still be followed by a successfully completed conversation. Read the report, test output and diff before accepting work.
 6. Drag the horizontal and vertical dividers to resize the conversation and inspector. Drag the office to pan, double-click to center, or use the scale buttons. Coffee breaks are a user-selected idle pose. New activity takes precedence.
 
+## Office floors
+
+Each agent gets a desk in its department. As teams grow, additional rooms open on numbered floors. The **Office floor** selector shows the number of agents on each floor. Use **Focus office agent** to jump to a person across floors. Meetings and breaks temporarily move agents away from their desks. Removing sessions releases space automatically. More desks do not change the project’s concurrency limit or permissions.
+
 ## Subagent work pipeline
 
-Click a subagent or worker in the office to see **Work pipeline** in the right inspector. The current status appears above the five most recent steps. Expand a step to read the recorded command, output, file paths or message. Nonzero exit codes and errors are highlighted. Use **Show all** to see older steps from the latest turn. The timeline uses the project's rolling event history, so older steps can expire and some restored activity may appear as thread history.
+Click a subagent or worker in the office to see **Work pipeline** in the right inspector. Click the **Work pipeline** heading to collapse or reopen the timeline. The current status appears above the five most recent steps. Expand a step to read the recorded command, output, file paths or message. Nonzero exit codes and errors are highlighted. Use **Show all** to see older steps from the latest turn. The timeline uses the project's rolling event history, so older steps can expire and some restored activity may appear as thread history.
+
+## Project permissions
+
+Changing **Settings → Project permissions** applies to the next new turn, including in existing conversations. Full access requests unrestricted file, network and command access without routine prompts for editable agents. Returning to Codex defaults restores the session’s original policies. Read-only workers remain restricted. Steering a running turn keeps its permissions. Pending decisions and mandatory human reviews still need a response.
 
 ## Code Review
 
@@ -57,7 +65,9 @@ Open **Git** in the bottom panel to see uncommitted changes across the repositor
 
 The other **Git** views refresh every 10 seconds while open. **Commits** shows the latest 60 commits across all refs, including author, local time and branch or tag labels. **Branches** marks the current branch and shows upstream tracking status. **Pushes** lists up to 40 remote branch updates recorded as pushes in this checkout’s reflog. A single push can update several branches. Expired records and pushes made elsewhere may be missing. These views are read-only and use local Git data. Fetch separately to update remote tracking information.
 
-For a web project, start its development server and open **Preview**. Enter the local address (for example, `http://localhost:5173`) and click **Open preview**. The page updates automatically if the server supports live reload. Otherwise use the reload button. The server must allow embedding. Drag the divider above the tabs to resize the preview.
+Click **Terminal** beside **Preview** to open a local shell in the selected project. Type your development command (for example, `composer run dev` or `npm run dev`) and press Enter. Commands run with your Linux user permissions, independently of Codex approvals. The shell stays running when you switch tabs. Return to **Terminal** and press Ctrl+C to stop the server. **CLI** opens a separate Codex session.
+
+When Terminal prints a recognized local server address, **Preview** opens automatically and fills the address. In Laravel projects, Agentopia waits for the application server and ignores Vite’s asset URL. You can also open **Preview**, enter a local address and click **Open preview**. The page updates automatically if the server supports live reload. Otherwise use the reload button. The server must allow embedding. Preview opens on the right while the office and tools stay on the left. Drag the vertical divider or focus it and use the arrow keys. Double-click to reset. Expand the website for a full-width view and restore the split without reloading it. The header buttons open navigation and the inspector. Close Preview to restore the normal workspace.
 
 ## Parallel work
 

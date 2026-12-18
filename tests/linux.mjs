@@ -89,11 +89,23 @@ for (const missing of [false, true]) {
       await page.locator(".agent-hit[data-kind=native]").click();
       const pipeline = page.getByRole("region", { name: "Work pipeline" });
       await pipeline.getByText("npm test", { exact: true }).first().waitFor();
+      const togglePipeline = pipeline.getByRole("button", {
+        name: "Work pipeline",
+      });
+      await togglePipeline.click();
+      await pipeline.locator("ol").waitFor({ state: "hidden" });
       event("output", "Parser failed", { item: "cmd" });
       event("test", "npm test · failed · exit 1", { item: "cmd", exitCode: 1 });
       agent.status = "error";
       event("error", "Check failed");
       await replay();
+      await page
+        .locator("aside .warn")
+        .filter({ hasText: "error" })
+        .first()
+        .waitFor();
+      assert.equal(await togglePipeline.getAttribute("aria-expanded"), "false");
+      await togglePipeline.press("Enter");
       await pipeline
         .locator("summary")
         .filter({ hasText: "Tests · exit 1" })
@@ -102,9 +114,84 @@ for (const missing of [false, true]) {
         .locator("pre")
         .filter({ hasText: "Parser failed" })
         .waitFor();
+      await togglePipeline.click();
+      await togglePipeline.click();
+      assert(
+        await pipeline
+          .locator("pre")
+          .filter({ hasText: "Parser failed" })
+          .isVisible(),
+      );
       await page.getByLabel("Focus office agent").selectOption("main");
       await pipeline.waitFor({ state: "hidden" });
       console.log("Sprite selection and live pipeline replay verified");
+      const roles = [
+        "api-designer",
+        "backend-developer",
+        "code-reviewer",
+        "database-optimizer",
+        "debugger",
+        "devops-engineer",
+        "docker-expert",
+        "frontend-developer",
+        "fullstack-developer",
+        "anti-ui-slop-reviewer",
+        "javascript-pro",
+        "laravel-specialist",
+        "node-specialist",
+        "performance-engineer",
+        "php-pro",
+        "python-pro",
+        "react-specialist",
+        "refactoring-specialist",
+        "security-auditor",
+        "sql-pro",
+        "test-automator",
+        "typescript-pro",
+        "ui-designer",
+      ];
+      fixture.state.people = [
+        fixture.state.people[0],
+        ...roles.map((role) => ({
+          id: role,
+          name: role,
+          kind: "worker",
+          role,
+          status: "available",
+          task: "",
+        })),
+      ];
+      await replay();
+      const floor = page.getByLabel("Office floor");
+      await floor.waitFor();
+      assert.equal(await floor.locator("option").count(), 2);
+      const all = new Set();
+      for (const level of ["0", "1"]) {
+        await floor.selectOption(level);
+        await page.locator(".agent-hit[data-pose]").first().waitFor();
+        for (const name of await page
+          .locator(".agent-hit")
+          .evaluateAll((nodes) =>
+            nodes.map((n) => n.getAttribute("aria-label")),
+          ))
+          all.add(name);
+      }
+      assert.equal(all.size, 24);
+      await page.screenshot({ path: "/tmp/agentopia-floor2.png" });
+      await page.getByLabel("Focus office agent").selectOption("main");
+      await page.locator(".agent-hit[data-kind=main]").waitFor();
+      assert.equal(await floor.inputValue(), "0");
+      await page.getByLabel("Focus office agent").selectOption("python-pro");
+      await page
+        .locator('.agent-hit[aria-label="Select python-pro"]')
+        .waitFor();
+      assert.equal(await floor.inputValue(), "1");
+      fixture.state.people = fixture.state.people.slice(0, 2);
+      await replay();
+      await floor.waitFor({ state: "hidden" });
+      console.log(
+        "24 seats, floor switching, agent focus and floor removal verified",
+      );
       continue;
     }
     await button("Code Review").click();
@@ -186,6 +273,40 @@ for (const missing of [false, true]) {
       .filter({ hasText: "Preserve this modification" })
       .waitFor();
     console.log("Commits, live local push history and branches verified");
+    writeFileSync(join(cwd, "index.html"), "<p>Shell server online</p>");
+    await button("Terminal").click();
+    const shell = page.locator(".xterm-rows");
+    await shell.waitFor();
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.type(
+      "printf 'project=%s\\n' $PWD; python3 -u -m http.server 0 --bind 127.0.0.1",
+    );
+    await page.keyboard.press("Enter");
+    await shell
+      .getByText(/Serving HTTP on/)
+      .first()
+      .waitFor();
+    assert((await shell.textContent()).includes("project=" + cwd));
+    const port = (await shell.textContent()).match(/port (\d+)/)[1];
+    await page.getByLabel("Preview address").waitFor();
+    assert.equal(
+      await page.getByLabel("Preview address").inputValue(),
+      "http://127.0.0.1:" + port,
+    );
+    await page
+      .frameLocator(".preview-frame")
+      .getByText("Shell server online")
+      .waitFor();
+    await button("Terminal").click();
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.press("Control+c");
+    await shell
+      .getByText(/Keyboard interrupt/)
+      .first()
+      .waitFor();
+    await button("End terminal").click();
+    await button("Open terminal").waitFor();
+    console.log("Project terminal, server preview and Ctrl+C verified");
     await button("Preview").click();
     const address = page.getByLabel("Preview address");
     await address.fill("https://example.com");
@@ -199,6 +320,54 @@ for (const missing of [false, true]) {
       await button("Open preview").click();
       const frame = page.frameLocator(".preview-frame");
       await frame.getByText(message).waitFor();
+      await frame
+        .locator("body")
+        .evaluate((el) => (el.dataset.keep = "loaded"));
+      const size = async (width, height) => {
+        await app.evaluate(
+          ({ BrowserWindow }, bounds) =>
+            BrowserWindow.getAllWindows()[0].setContentSize(...bounds),
+          [width, height],
+        );
+        await page.waitForFunction((w) => innerWidth === w, width);
+        const office = await page.locator(".center").boundingBox();
+        const website = await page.locator(".preview-frame").boundingBox();
+        assert(office.width >= 440 && office.height >= 350);
+        assert(
+          website.x >= office.x + office.width - 1 &&
+            website.height >= height - 110,
+        );
+        assert(
+          await page
+            .locator(".preview-bar")
+            .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        );
+        return website.width;
+      };
+      await button("Conversation").click();
+      const wide = await size(1920, 960);
+      await page.screenshot({ path: "/tmp/agentopia-wide.png" });
+      const handle = page.getByRole("separator", {
+        name: "Resize office and preview",
+      });
+      await handle.press("ArrowLeft");
+      assert((await page.locator(".preview-frame").boundingBox()).width > wide);
+      await handle.dblclick();
+      await size(1024, 690);
+      await page.screenshot({ path: "/tmp/agentopia-narrow.png" });
+      await page.getByTitle("Expand preview").click();
+      assert(
+        (await page.locator(".preview-frame").boundingBox()).width >= 1020,
+      );
+      await page.getByTitle("Restore split view").click();
+      await page.getByTitle("Toggle inspector").click();
+      await page.locator("aside").waitFor();
+      await page.getByTitle("Close inspector").click();
+      assert.equal(
+        await frame.locator("body").getAttribute("data-keep"),
+        "loaded",
+      );
+      await size(1500, 970);
       message = "Preview refreshed";
       await page.getByTitle("Reload preview").click();
       await frame.getByText(message).waitFor();
@@ -206,7 +375,9 @@ for (const missing of [false, true]) {
     } finally {
       server.close();
     }
-    console.log("Live Git and local preview verified");
+    await page.getByTitle("Close preview").click();
+    await page.locator("aside").waitFor();
+    console.log("Live Git and split preview verified");
     await button("CLI").click();
     await button("Launch Codex CLI").click();
     await page

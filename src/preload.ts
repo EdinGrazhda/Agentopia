@@ -2,8 +2,9 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { Action } from "./rpc";
 import type { Snapshot } from "./core";
 const bridge = {
-  listen: (fn: (cwd: string, data: string) => void) => {
-    const handle = (_: unknown, cwd: string, data: string) => fn(cwd, data);
+  listen: (fn: (cwd: string, data: string, shell: boolean) => void) => {
+    const handle = (_: unknown, cwd: string, data: string, shell: boolean) =>
+      fn(cwd, data, shell);
     ipcRenderer.on("terminal", handle);
     return () => ipcRenderer.removeListener("terminal", handle);
   },

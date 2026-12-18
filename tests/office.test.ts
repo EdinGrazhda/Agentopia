@@ -53,8 +53,8 @@ it("connects every reserved desk to reception", () => {
     }
   }
 });
-import { positions } from "../src/Office";
-it("reserves shared room seats and prioritizes working agents", () => {
+import { planOffice } from "../src/Office";
+it("reserves stable desks, meeting chairs and coffee spots", () => {
   const idle = {
     id: "a",
     kind: "worker" as const,
@@ -71,12 +71,47 @@ it("reserves shared room seats and prioritizes working agents", () => {
     { ...idle, id: "e", meeting: "call" },
     { ...idle, id: "f", coffee: true },
   ];
-  const places = positions(people);
-  expect(places.get("c")).toEqual({ x: 28, y: 10 });
-  expect(places.get("f")?.y).toBe(34);
+  const { floors, floorById } = planOffice(people);
+  const places = floors[0].targets;
+  expect(floorById.get("c")).toBe(1);
+  expect(floors[1].targets.get("c")).toEqual(floors[1].rooms[0].desks[0]);
+  const level = floorById.get("f")!;
+  const coffee = floors[level].targets.get("f")!;
+  expect(coffee.y).toBe(34);
+  const back = planOffice(people.map((p) => ({ ...p, coffee: false })));
+  const desk = back.floors[level].targets.get("f")!;
+  expect(findPath(coffee, desk, walkable).at(-1)).toEqual(desk);
   expect(
     new Set(Array.from(places.values(), (v) => JSON.stringify(v))).size,
-  ).toBe(people.length);
+  ).toBe(floors[0].people.length);
   for (const point of places.values())
     expect(findPath({ x: 29, y: 18 }, point, walkable).at(-1)).toEqual(point);
 });
+it.each([24, 120, 501])(
+  "seats %i people in matching rooms with no overflow into the hallway",
+  (count) => {
+    const people = Array.from({ length: count }, (_, i) => ({
+      id: String(i),
+      kind: i === 0 ? ("main" as const) : ("worker" as const),
+      role: i === 0 ? "Orchestrator" : i % 5 ? "backend" : "frontend",
+      name: "Agent " + i,
+      task: "",
+      status: "available",
+    }));
+    const { floors, floorById } = planOffice(people);
+    expect(floorById.size).toBe(count);
+    expect(floors.length).toBeGreaterThan(1);
+    for (const floor of floors) {
+      expect(
+        new Set([...floor.targets.values()].map((p) => JSON.stringify(p))).size,
+      ).toBe(floor.people.length);
+      for (const person of floor.people) {
+        const target = floor.targets.get(person.id)!;
+        expect(floor.rooms.find((r) => r.desks.includes(target))?.id).toBe(
+          department(person.role),
+        );
+      }
+    }
+    expect(planOffice(people.slice(0, 2)).floors).toHaveLength(1);
+  },
+);

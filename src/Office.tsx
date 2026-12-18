@@ -289,7 +289,7 @@ function sofa(c: Paint, x: number, y: number, color: string) {
   fill(c, "#d1a58a", x + 5, y + 4, 5, 5);
   fill(c, "#a4b7ad", x + 18, y + 4, 5, 5);
 }
-function mapArtwork(c: Paint) {
+function mapArtwork(c: Paint, rooms: Room[], level: number) {
   fill(c, "#101924", 0, 0, WIDTH, HEIGHT);
   for (let y = 1; y < HEIGHT; y += 8)
     for (let x = 1; x < WIDTH; x += 8) fill(c, "#223040", x, y, 1, 1);
@@ -425,7 +425,14 @@ function mapArtwork(c: Paint) {
 
   fill(c, "#222c39", 9, 10, 5, 5);
   fill(c, "#8bcbb3", 10, 11, 3, 3);
-  lettering(c, "FLOOR 01", 18, 15, "#a9b7bf", 7);
+  lettering(
+    c,
+    "FLOOR " + String(level + 1).padStart(2, "0"),
+    18,
+    15,
+    "#a9b7bf",
+    7,
+  );
   lettering(c, "DEVELOPMENT OFFICE", 386, 15, "#a9b7bf", 6);
 }
 
@@ -601,48 +608,88 @@ type Settings = {
   onSelect: (id: string) => void;
   zoom: number;
 };
-export function positions(people: Person[]) {
-  const assignments = new Map<string, Point>();
-  const reserved = new Set<string>();
-  let queueIndex = 0;
-  const priority = (p: Person) =>
-    p.kind === "main"
-      ? 0
-      : /available|idle|offline|completed|interrupted|error/.test(p.status)
-        ? 2
-        : 1;
-  for (const person of [...people].sort((a, b) => priority(a) - priority(b))) {
-    const name =
+type Floor = {
+  rooms: Room[];
+  people: Person[];
+  targets: Map<string, Point>;
+};
+const chairs = [26, 28].flatMap((y) => [51, 53, 55].map((x) => ({ x, y })));
+const coffeeSpots = [44, 46, 43, 47].map((x) => ({ x, y: 34 }));
+
+export function planOffice(people: Person[]) {
+  const floor = (layout: Room[]): Floor => ({
+    rooms: layout,
+    people: [],
+    targets: new Map(),
+  });
+  const floors = [floor(rooms)];
+  const floorById = new Map<string, number>();
+  const available = new Map(
+    rooms
+      .filter((r) => r.desks.length)
+      .map((room) => [room.id, { room, level: 0, used: 0, number: 1 }]),
+  );
+  const slots = rooms.filter((r) => r.desks.length);
+  let extra = 0,
+    meeting = 0;
+  const breaks = new Map<number, number>();
+  // Reserve desks in roster order so a status change cannot evict a colleague.
+  for (const person of people) {
+    const id =
       person.kind === "main" ? "orchestrator" : department(person.role);
-    const isMeeting = !!person.meeting || motionFor(person.status) === "talk";
-    const room = rooms.find((r) => r.id === (isMeeting ? "meeting" : name));
-    const desk = room?.desks.find((d) => !reserved.has(cell(d)));
-    const chairs = [
-      { x: 51, y: 26 },
-      { x: 53, y: 26 },
-      { x: 55, y: 26 },
-      { x: 51, y: 28 },
-      { x: 53, y: 28 },
-      { x: 55, y: 28 },
-    ];
-    const coffee = person.coffee && !isMeeting;
-    const target = coffee
-      ? ([44, 46, 43, 47]
-          .map((x) => ({ x, y: 34 }))
-          .find((d) => !reserved.has(cell(d))) ?? waitingSpots[queueIndex++])
-      : (desk ??
-        (isMeeting ? chairs.find((d) => !reserved.has(cell(d))) : undefined) ??
-        waitingSpots[queueIndex++]);
-    if (!target) continue;
-    reserved.add(cell(target));
-    assignments.set(person.id, target);
+    const team = available.get(id)!;
+    if (team.used === team.room.desks.length) {
+      const slot = extra % slots.length;
+      team.level = 1 + Math.floor(extra / slots.length);
+      extra++;
+      if (!floors[team.level]) {
+        floors.push(
+          floor(
+            rooms.map((r) =>
+              r.desks.length
+                ? { ...r, id: "open", label: "OPEN DESKS", theme: 0 }
+                : r,
+            ),
+          ),
+        );
+      }
+      const template = rooms.find((r) => r.id === id)!;
+      team.room = {
+        ...slots[slot],
+        id,
+        theme: template.theme,
+        label: template.label + " " + ++team.number,
+      };
+      floors[team.level].rooms[slot] = team.room;
+      team.used = 0;
+    }
+    let level = team.level;
+    let target = team.room.desks[team.used++];
+    if (person.meeting || motionFor(person.status) === "talk") {
+      if (meeting < chairs.length) {
+        level = 0;
+        target = chairs[meeting++];
+      }
+    } else if (person.coffee) {
+      const index = breaks.get(level) ?? 0;
+      target = coffeeSpots[index] ?? target;
+      breaks.set(level, index + 1);
+    }
+    floors[level].people.push(person);
+    floors[level].targets.set(person.id, target);
+    floorById.set(person.id, level);
   }
-  return assignments;
+  return { floors, floorById };
 }
-function agentTag(c: Paint, v: Visitor, selected: boolean) {
+function agentTag(c: Paint, v: Visitor, selected: boolean, crowded: boolean) {
   const waiting = /approval|blocked|error/.test(v.person.status);
-  const label = v.person.kind === "main" ? "Codex" : v.person.name.slice(0, 18);
-  const labelWidth = label.length * 4 + 8;
+  const label =
+    v.person.kind === "main"
+      ? "Codex"
+      : crowded && v.person.name.length > 7
+        ? v.person.name.slice(0, 6) + "…"
+        : v.person.name.slice(0, 18);
+  const labelWidth = label.length * 3.6 + 6;
   const color = showColor(v.person.status);
   fill(c, "#1a202d", v.x - labelWidth / 2, v.y + 4, labelWidth, 9);
   if (selected) fill(c, color, v.x - labelWidth / 2, v.y + 4, 2, 9);
@@ -702,7 +749,17 @@ function dynamicDraw(
             ? { ...v.person, status: "meeting" }
             : v.person;
     character(c, v.x, v.y, display, time, !!v.next, v.direction, reduced);
-    agentTag(c, v, v.person.id === selected);
+    agentTag(
+      c,
+      v,
+      v.person.id === selected,
+      sorted.some(
+        (other) =>
+          other !== v &&
+          Math.abs(other.y - v.y) < 10 &&
+          Math.abs(other.x - v.x) < 72,
+      ),
+    );
   }
 }
 function makeCanvas(w: number, h: number) {
@@ -714,6 +771,67 @@ function makeCanvas(w: number, h: number) {
 }
 
 export default function Office(props: Settings) {
+  const { floors, floorById } = React.useMemo(
+    () => planOffice(props.people),
+    [props.people],
+  );
+  const selectedFloor = floorById.get(props.selected) ?? 0;
+  const [browse, setBrowse] = useState<number | null>(null);
+  useEffect(() => setBrowse(null), [props.selected, selectedFloor]);
+  const level = Math.min(browse ?? selectedFloor, floors.length - 1);
+  const floor = floors[level];
+  const focus = (id: string) => {
+    setBrowse(null);
+    props.onSelect(id);
+  };
+  return (
+    <>
+      <FloorView
+        key={level + ":" + floor.rooms.map((r) => r.label).join("|")}
+        {...props}
+        people={floor.people}
+        onSelect={focus}
+        floor={floor}
+        level={level}
+      />
+      {floors.length > 1 && (
+        <select
+          className="floor-picker"
+          aria-label="Office floor"
+          value={level}
+          onChange={(e) => setBrowse(Number(e.target.value))}
+        >
+          {floors.map((f, i) => (
+            <option key={i} value={i}>
+              Floor {i + 1} · {f.people.length}{" "}
+              {f.people.length === 1 ? "agent" : "agents"}
+            </option>
+          ))}
+        </select>
+      )}
+      <select
+        className="agent-picker"
+        aria-label="Focus office agent"
+        value={level === selectedFloor ? props.selected : ""}
+        onChange={(event) => focus(event.target.value)}
+      >
+        <option value="" disabled>
+          Focus agent
+        </option>
+        {props.people.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name} · {person.status}
+            {floors.length > 1
+              ? " · Floor " + (floorById.get(person.id)! + 1)
+              : ""}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+function FloorView(props: Settings & { floor: Floor; level: number }) {
   const live = useRef(props);
   live.current = props;
   const world = useRef<HTMLDivElement>(null);
@@ -750,7 +868,7 @@ export default function Office(props: Settings) {
     const background = map.getContext("2d");
     const foreground = layer.getContext("2d");
     if (!background || !foreground) return;
-    mapArtwork(background);
+    mapArtwork(background, props.floor.rooms, props.level);
     node.append(map, layer);
     let redraw = () => {};
     let destroy = () => {};
@@ -833,7 +951,7 @@ export default function Office(props: Settings) {
       previous = time;
       const { people, selected } = live.current;
       if (lastPeople !== people) {
-        targets = positions(people);
+        targets = live.current.floor.targets;
         for (const id of visitors.current.keys())
           if (!targets.has(id)) visitors.current.delete(id);
         for (const person of people) {
@@ -848,7 +966,7 @@ export default function Office(props: Settings) {
             continue;
           }
           const at =
-            person.kind === "main"
+            person.kind === "main" || !lastPeople
               ? target
               : (waitingSpots.find(
                   (p) =>
@@ -1067,35 +1185,6 @@ export default function Office(props: Settings) {
           }}
         />
       </div>
-      {props.people.length > 0 && (
-        <select
-          aria-label="Focus office agent"
-          value={props.selected}
-          onChange={(event) => props.onSelect(event.target.value)}
-          style={{
-            position: "absolute",
-            left: 10,
-            bottom: 8,
-            zIndex: 2,
-            background: "#152030",
-            color: "#d8e1e9",
-            border: "1px solid #354458",
-            borderRadius: 4,
-            padding: "3px 7px",
-            fontSize: 11,
-            maxWidth: "45%",
-          }}
-        >
-          <option value="" disabled>
-            Focus agent
-          </option>
-          {props.people.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.name} · {person.status}
-            </option>
-          ))}
-        </select>
-      )}
       {props.zoom !== 1 && (
         <button
           type="button"

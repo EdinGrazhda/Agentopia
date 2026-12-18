@@ -48,12 +48,23 @@ readline.on('line', line => {
   const respond = result => send({id, result});
   switch (method) {
     case 'initialize': respond({}); break;
+    case 'thread/resume':
     case 'thread/start':
-      respond({thread:{id:parent}, model: JSON.stringify({sandbox: params.sandbox, approvalPolicy: params.approvalPolicy}), reasoningEffort:'medium'}); break;
+      respond({thread:{id:parent,status:{type:'idle'}}, sandbox:{type:'readOnly',networkAccess:false}, approvalPolicy:'on-request', model: JSON.stringify({sandbox: params.sandbox, approvalPolicy: params.approvalPolicy}), reasoningEffort:'medium'}); break;
     case 'thread/read':
       respond({thread:{id:params.threadId, cwd: params.threadId === 'foreign-thread' ? '/' : process.cwd(), source:'appServer'}});
       break;
     case 'turn/start':
+      if (params.input[0].text.startsWith('Policy ')) {
+        const expected = params.input[0].text.slice(7);
+        const policy = params.sandboxPolicy;
+        const ok = expected==='full' ? policy?.type==='dangerFullAccess' && params.approvalPolicy==='never'
+          : expected==='restore' ? policy?.type==='readOnly' && policy.networkAccess===false && params.approvalPolicy==='on-request'
+          : policy===undefined && params.approvalPolicy===undefined;
+        if (!ok) send({id,error:{message:'Unexpected turn permissions for '+expected}});
+        else respond({turn:{id:turn}});
+        break;
+      }
       if (params.input[0].text === 'Check image' && !params.input.some(item => item.type === 'localImage' && item.path === '/tmp/example.png')) { send({id,error:{message:'Missing image input'}}); break; }
       if (params.input[0].text === 'Disconnect fixture') { process.exit(9); }
       respond({turn:{id:turn}});
@@ -68,6 +79,7 @@ readline.on('line', line => {
         id:'collab-tool',type:'collabAgentToolCall',tool:'spawnAgent',prompt:'Check test results',
         receiverThreadIds:[child],agentsStates:{[child]:{status:'running',message:null}}
       }});
+      event('item/completed',{threadId:child,turnId:'child-turn',item:{id:'reverse',type:'subAgentActivity',agentThreadId:parent,agentPath:'/root',kind:'completed'}});
       event('item/agentMessage/delta', {threadId:child,turnId:'child-turn',itemId:'child-text',delta:'Child output'});
       send({id:'server-approval',method:'item/commandExecution/requestApproval',params:{
         kind:'command',cwd:'/sandbox',threadId:parent,turnId:turn,itemId:'command',command:'printf verified'
@@ -113,31 +125,28 @@ describe("Codex stdio runtime", () => {
     await rm(directory, { force: true, recursive: true });
   });
 
-  it("applies full access only to editable sessions", async () => {
-    await runtime.start({ fullAccess: true });
+  it.each([false, true])(
+    "updates permissions on an attached session (resume=%s)",
+    async (resume) => {
+      const id = await runtime.start(resume ? { resume: "main-thread" } : {});
+      await runtime.send(id, "Policy default");
+      await runtime.send(id, "Policy full", undefined, undefined, [], true);
+      await runtime.send(id, "Policy full", undefined, undefined, [], true);
+      await runtime.send(id, "Policy restore");
+      await runtime.send(id, "Policy default");
+    },
+  );
+  it("keeps read-only workers restricted with full access selected", async () => {
+    const id = await runtime.start({ readOnly: true });
+    await runtime.send(id, "Policy default", undefined, undefined, [], true);
     await vi.waitFor(() =>
       expect(
         events.some(
-          (event) =>
-            event.model ===
-            JSON.stringify({
-              sandbox: "danger-full-access",
-              approvalPolicy: "never",
-            }),
-        ),
-      ).toBe(true),
-    );
-    events.length = 0;
-    await runtime.start({ fullAccess: true, readOnly: true });
-    await vi.waitFor(() =>
-      expect(
-        events.some(
-          (event) => event.model === JSON.stringify({ sandbox: "read-only" }),
+          (e) => e.model === JSON.stringify({ sandbox: "read-only" }),
         ),
       ).toBe(true),
     );
   });
-
   it("auto-accepts a complete local patch only when enabled", async () => {
     const thread = await runtime.start();
     expect(runtime.autoAccept).toBe(false);
@@ -196,6 +205,7 @@ describe("Codex stdio runtime", () => {
         text: "Child output",
       }),
     );
+    expect(events.some((e) => e.id === thread && e.child)).toBe(false);
     await expect(runtime.send("child-thread", "Follow-up")).rejects.toThrow(
       /read-only/,
     );

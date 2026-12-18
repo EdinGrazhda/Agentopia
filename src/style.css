@@ -535,6 +535,23 @@ aside button small {
 .pipeline {
   flex-shrink: 0;
 }
+.pipeline .pipeline-toggle {
+  width: 100%;
+  margin: 12px 0 3px;
+  padding: 7px 4px 7px 0;
+  justify-content: space-between;
+  color: #a9bbce;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+}
+.pipeline .pipeline-toggle:hover {
+  color: white;
+}
+.pipeline-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
 .pipeline-state {
   color: var(--blue);
   font-weight: 600;
@@ -749,4 +766,145 @@ aside button small {
 }
 .review-options input[role="switch"]:checked::before {
   transform: translateX(15px);
+}
+.preview-dock:not([hidden]) {
+  grid-column: 3;
+  grid-row: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #14191f;
+  border-left: 1px solid #394655;
+}
+.preview-dock .preview-bar {
+  margin: 0;
+  padding: 8px 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  gap: 3px;
+}
+.preview-dock .preview-bar input {
+  margin-right: 4px;
+}
+.preview-dock .preview-frame {
+  border: 0;
+}
+.preview-dock .warn {
+  padding: 8px;
+}
+.preview-empty {
+  margin: auto;
+  text-align: center;
+  padding: 24px;
+  color: var(--muted);
+}
+.split-handle {
+  position: absolute;
+  z-index: 8;
+  left: -6px;
+  width: 12px;
+  inset-block: 0;
+  touch-action: none;
+  cursor: col-resize;
+}
+.split-handle::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: calc(50% - 26px);
+  height: 52px;
+  width: 4px;
+  border-radius: 3px;
+  background: #647990;
+}
+.split-handle:is(:focus-visible, :hover, :active)::after {
+  background: var(--blue);
+  box-shadow: 0 0 0 3px #172433;
+}
+.docked aside[hidden],
+.docked aside .v,
+.preview-full .center,
+.preview-full footer {
+  display: none;
+}
+.docked :is(nav, aside) {
+  position: fixed;
+  top: 48px;
+  bottom: 0;
+  z-index: 12;
+  width: 220px;
+  box-shadow: 0 8px 30px #0006;
+}
+.docked nav {
+  left: 0;
+}
+.docked aside {
+  right: 0;
+  width: 300px;
+}
+.dismiss-inspector {
+  position: absolute;
+  right: 8px;
+  top: 9px;
+}
+.drawer-shade {
+  position: fixed;
+  inset: 48px 0 0;
+  background: #070b122e;
+  z-index: 11;
+}
+.docked footer {
+  min-width: 0;
+  padding-inline: 8px;
+  container-type: inline-size;
+}
+.tool-tabs button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.docked .tool-tabs {
+  gap: 1px;
+}
+.docked .tool-tabs button {
+  padding-inline: 6px;
+}
+@container (max-width: 735px) {
+  .tool-tabs > :is(svg, small, i) {
+    display: none;
+  }
+  .tool-tabs {
+    flex-wrap: wrap;
+  }
+  .tool-tabs button {
+    padding-block: 4px;
+  }
+  .composer select {
+    max-width: 100px;
+  }
+}
+.map .floor-picker,
+.map .agent-picker {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  max-width: 45%;
+  z-index: 3;
+  padding: 4px 7px;
+  font-size: 12px;
+  background: #152030;
+  color: #d8e1e9;
+  border: 1px solid #354458;
+}
+.map .floor-picker {
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 29%;
+  border-color: #507296;
+  color: #abd3ff;
+}
+.map .floor-picker + .agent-picker {
+  max-width: 32%;
 }

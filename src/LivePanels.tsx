@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Maximize2, Columns2, X } from "lucide-react";
 
 export function LiveChanges({ cwd }: { cwd: string }) {
   const views = {
@@ -140,11 +140,30 @@ function GitReport({
   );
 }
 
-export function Preview({ visible }: { visible: boolean }) {
+export function Preview({
+  server,
+  visible,
+  expanded,
+  toggle,
+  close,
+}: {
+  server?: import("./core").Snapshot["server"];
+  visible: boolean;
+  expanded: boolean;
+  toggle: () => void;
+  close: () => void;
+}) {
   const [address, setAddress] = useState("");
   const [src, setSrc] = useState("");
   const [error, setError] = useState("");
   const [revision, reload] = useState(0);
+  useEffect(() => {
+    if (!server) return;
+    setAddress(server.url);
+    setSrc(server.url);
+    setError("");
+    reload((n) => n + 1);
+  }, [server?.id]);
   if (!visible) return null;
   return (
     <>
@@ -189,6 +208,16 @@ export function Preview({ visible }: { visible: boolean }) {
         >
           <RefreshCw />
         </button>
+        <button
+          type="button"
+          title={expanded ? "Restore split view" : "Expand preview"}
+          onClick={toggle}
+        >
+          {expanded ? <Columns2 /> : <Maximize2 />}
+        </button>
+        <button type="button" title="Close preview" onClick={close}>
+          <X />
+        </button>
       </form>
       {error && (
         <small role="alert" className="warn">
@@ -205,10 +234,13 @@ export function Preview({ visible }: { visible: boolean }) {
           referrerPolicy="no-referrer"
         />
       ) : (
-        <small>
-          Start your local dev server, then enter its address. Live reload
-          follows your server’s settings.
-        </small>
+        <div className="preview-empty">
+          <h2>Project preview</h2>
+          <p>
+            Start a server in Terminal to open it here automatically, or enter a
+            local URL above.
+          </p>
+        </div>
       )}
     </>
   );

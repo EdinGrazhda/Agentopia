@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
 import type { Entry, Member } from "./core";
 
 const labels: Record<string, string> = {
@@ -92,49 +93,61 @@ export default function Pipeline({
   person: Member;
   events: Entry[];
 }) {
+  const [expanded, setExpanded] = useState(true);
+  const contentId = useId();
   const [all, showAll] = useState(false);
   const steps = pipeline(person, events);
   return (
     <div className="pipeline" role="region" aria-label="Work pipeline">
-      <label>Work pipeline</label>
-      <div className="pipeline-state" role="status">
-        {person.status}
+      <button
+        type="button"
+        className="pipeline-toggle"
+        aria-expanded={expanded}
+        aria-controls={contentId}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        Work pipeline <ChevronDown aria-hidden="true" />
+      </button>
+      <div id={contentId} hidden={!expanded}>
+        <div className="pipeline-state" role="status">
+          {person.status}
+        </div>
+        {!steps.length && (
+          <small>
+            {person.task
+              ? "No steps recorded for this task yet."
+              : "No recorded steps."}
+          </small>
+        )}
+        <ol>
+          {(all ? steps : steps.slice(0, 5)).map((step) => (
+            <li key={step.seq} className={step.failed ? "warn" : ""}>
+              <details>
+                <summary>
+                  <time>
+                    {new Date(step.time).toLocaleTimeString([], {
+                      hour12: false,
+                    })}
+                  </time>
+                  {step.title}
+                  {step.text.toLowerCase() !== step.title.toLowerCase() && (
+                    <span>{step.text}</span>
+                  )}
+                </summary>
+                <pre>
+                  {step.text}
+                  {step.output && "\n\n" + step.output}
+                </pre>
+              </details>
+            </li>
+          ))}
+        </ol>
+        {steps.length > 5 && (
+          <button onClick={() => showAll(!all)} aria-expanded={all}>
+            {all ? "Show latest five" : "Show all " + steps.length + " steps"}
+          </button>
+        )}
       </div>
-      {!steps.length && (
-        <small>
-          {person.task
-            ? "No steps recorded for this task yet."
-            : "No recorded steps."}
-        </small>
-      )}
-      <ol>
-        {(all ? steps : steps.slice(0, 5)).map((step) => (
-          <li key={step.seq} className={step.failed ? "warn" : ""}>
-            <details>
-              <summary>
-                <time>
-                  {new Date(step.time).toLocaleTimeString([], {
-                    hour12: false,
-                  })}
-                </time>
-                {step.title}
-                {step.text.toLowerCase() !== step.title.toLowerCase() && (
-                  <span>{step.text}</span>
-                )}
-              </summary>
-              <pre>
-                {step.text}
-                {step.output && "\n\n" + step.output}
-              </pre>
-            </details>
-          </li>
-        ))}
-      </ol>
-      {steps.length > 5 && (
-        <button onClick={() => showAll(!all)} aria-expanded={all}>
-          {all ? "Show latest five" : "Show all " + steps.length + " steps"}
-        </button>
-      )}
     </div>
   );
 }

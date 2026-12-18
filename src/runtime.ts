@@ -225,6 +225,8 @@ export class Runtime {
       active?: string;
       submitting?: boolean;
       disconnected?: boolean;
+      defaults?: Pick<ThreadStartResponse, "sandbox" | "approvalPolicy">;
+      fullAccess?: boolean;
       readOnly?: boolean;
     }
   >();
@@ -309,7 +311,7 @@ export class Runtime {
       );
     });
     this.ready = this.raw(proc, "initialize", {
-      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.0" },
+      clientInfo: { name: "agentopia", title: "Agentopia", version: "0.2.7" },
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,
@@ -529,7 +531,6 @@ export class Runtime {
       role?: string;
       resume?: string;
       readOnly?: boolean;
-      fullAccess?: boolean;
     } = {},
   ) {
     const role = options.role
@@ -543,13 +544,7 @@ export class Runtime {
       cwd: this.cwd,
       model: options.model ?? role?.model,
       config: effort ? { model_reasoning_effort: effort } : undefined,
-      sandbox: readOnly
-        ? ("read-only" as const)
-        : options.fullAccess
-          ? ("danger-full-access" as const)
-          : undefined,
-      approvalPolicy:
-        !readOnly && options.fullAccess ? ("never" as const) : undefined,
+      sandbox: readOnly ? ("read-only" as const) : undefined,
     };
     if (options.resume) {
       const { thread } = await this.rpc<ThreadReadResponse, "thread/read">(
@@ -587,6 +582,13 @@ export class Runtime {
         this.managed.delete(result.thread.id);
         throw Error("Cannot attach while an external turn is active.");
       }
+      this.managed.set(result.thread.id, {
+        ...resumed,
+        defaults: {
+          sandbox: result.sandbox,
+          approvalPolicy: result.approvalPolicy,
+        },
+      });
       this.publish({
         id: result.thread.id,
         type: "status",
@@ -605,7 +607,13 @@ export class Runtime {
           role?.instructions ?? (role ? undefined : managerInstructions),
       },
     );
-    this.managed.set(result.thread.id, { readOnly });
+    this.managed.set(result.thread.id, {
+      readOnly,
+      defaults: {
+        sandbox: result.sandbox,
+        approvalPolicy: result.approvalPolicy,
+      },
+    });
     setImmediate(() =>
       this.publish({
         id: result.thread.id,
@@ -623,6 +631,7 @@ export class Runtime {
     effort?: string,
     model?: string,
     images: string[] = [],
+    fullAccess = false,
   ) {
     const state = this.managed.get(id);
     if (!state)
@@ -650,12 +659,27 @@ export class Runtime {
           input,
         });
       } else {
+        // Turn overrides persist on the thread. Restore the original server
+        // settings explicitly when leaving full access, even on a reused thread.
+        const full = fullAccess && !state.readOnly;
+        if (
+          (full || state.fullAccess) &&
+          (!state.defaults?.sandbox || !state.defaults.approvalPolicy)
+        )
+          throw Error(
+            "Codex did not report its default permissions. Reconnect before changing access.",
+          );
+        const restore = state.fullAccess ? state.defaults : undefined;
+        state.fullAccess = full || state.fullAccess;
         await this.rpc<TurnStartResponse, "turn/start">("turn/start", {
+          sandboxPolicy: full ? { type: "dangerFullAccess" } : restore?.sandbox,
+          approvalPolicy: full ? "never" : restore?.approvalPolicy,
           threadId: id,
           input,
           model,
           effort,
         });
+        state.fullAccess = full;
       }
     } finally {
       state.submitting = false;
@@ -673,7 +697,7 @@ export class Runtime {
   }
 
   private native(id: string, parent: string, patch: Partial<Person>) {
-    if (!this.managed.has(parent) && !this.children.has(parent)) return;
+    if (this.managed.has(id) || id === parent || !this.known(parent)) return;
     const previous = this.children.get(id);
     const child: Person = {
       id,
@@ -955,6 +979,9 @@ export class Runtime {
           item.kind === "started" || item.kind === "interacted"
             ? "thinking"
             : item.kind;
+        // Activity can point back to the managed parent, not just a child.
+        if (this.managed.has(item.agentThreadId) || item.agentThreadId === id)
+          break;
         const previous = this.children.get(item.agentThreadId);
         this.native(item.agentThreadId, id, {
           status,

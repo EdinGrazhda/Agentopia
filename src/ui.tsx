@@ -33,6 +33,7 @@ import {
   X,
   FolderPlus,
   PanelLeft,
+  PanelRight,
   Check,
 } from "lucide-react";
 import Office, { Portrait } from "./Office";
@@ -135,6 +136,22 @@ function Workspace({
     [left, L] = useState(true),
     [h, H] = useState(235),
     [w, W] = useState(250);
+  const [preview, setPreview] = useState<"closed" | "split" | "full">("closed");
+  const [drawer, setDrawer] = useState<"nav" | "inspector" | null>(null);
+  const [split, setSplit] = useState(45);
+  const [dockHeight, setDockHeight] = useState<number>();
+  const docked = preview !== "closed";
+  const expanded = preview === "full";
+  useEffect(() => {
+    if (snap.server) setPreview((mode) => (mode === "closed" ? "split" : mode));
+  }, [snap.server?.id]);
+  function showPreview(mode: typeof preview) {
+    setDrawer(null);
+    setPreview(mode);
+  }
+  function resizeSplit(value: number) {
+    setSplit(Math.max(30, Math.min(65, value)));
+  }
   const [category, C] = useState<(typeof categories)[number]>("Implementation");
   const [text, F] = useState(""),
     [role, R] = useState(""),
@@ -159,6 +176,7 @@ function Workspace({
   const p = s.people.find((a) => a.id === id) || s.people[0];
   const inspector = useRef<HTMLElement>(null);
   const select = (id: string) => {
+    if (docked) setDrawer("inspector");
     inspector.current?.scrollTo(0, 0);
     I(id);
     P("Office");
@@ -257,11 +275,15 @@ function Workspace({
         P("Office");
         input.current?.focus();
       }
-      if (e.key === "Escape") P("Office");
+      if (e.key === "Escape") {
+        if (drawer) setDrawer(null);
+        else if (expanded) showPreview("split");
+        else P("Office");
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [drawer, expanded]);
   function resize(axis: string) {
     return (e: React.PointerEvent) => {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -275,7 +297,7 @@ function Workspace({
                   Math.min(innerWidth * 0.38, innerWidth - m.clientX),
                 ),
               )
-            : H(
+            : (docked ? setDockHeight : H)(
                 Math.max(
                   150,
                   Math.min(innerHeight * 0.65, innerHeight - m.clientY),
@@ -339,6 +361,7 @@ function Workspace({
         key={x}
         onClick={() => {
           P(x);
+          if (docked) showPreview("split");
           Q("");
           if (x === "Settings") {
             M(s.routes?.[category]?.model || "");
@@ -510,11 +533,22 @@ function Workspace({
   const current = s.jobs.find((j) => j.owner === p.id && running(j));
   return (
     <div
-      className="shell"
+      className={
+        "shell" + (docked ? " docked" : "") + (expanded ? " preview-full" : "")
+      }
       style={{
-        gridTemplateColumns:
-          (left ? "184px" : "0px") + " minmax(0,1fr) " + w + "px",
-        gridTemplateRows: "48px minmax(0,1fr) " + h + "px",
+        gridTemplateColumns: docked
+          ? expanded
+            ? "0 0 minmax(0,1fr)"
+            : "0 clamp(440px," + split + "vw,100vw - 410px) minmax(0,1fr)"
+          : (left ? "184px" : "0px") + " minmax(0,1fr) " + w + "px",
+        gridTemplateRows:
+          "48px minmax(0,1fr) " +
+          (docked
+            ? dockHeight
+              ? "min(" + dockHeight + "px,55vh)"
+              : "clamp(220px,33vh,380px)"
+            : h + "px"),
       }}
     >
       <header>
@@ -522,7 +556,12 @@ function Workspace({
           <Building2 />
           Agentopia
         </strong>
-        <button title="Toggle navigation" onClick={() => L(!left)}>
+        <button
+          title="Toggle navigation"
+          onClick={() =>
+            docked ? setDrawer(drawer === "nav" ? null : "nav") : L(!left)
+          }
+        >
           <PanelLeft />
         </button>
         <b title={s.cwd}>{base(s.cwd)}</b>
@@ -544,7 +583,10 @@ function Workspace({
         </small>
         <button
           className={s.pending.length ? "warn" : ""}
-          onClick={() => P("Approvals")}
+          onClick={() => {
+            if (docked) showPreview("split");
+            P("Approvals");
+          }}
           title="Approvals"
         >
           <ShieldCheck />
@@ -563,7 +605,24 @@ function Workspace({
                 ? "Running"
                 : "Ready"}
         </button>
-        <button title="Settings" onClick={() => P("Settings")}>
+        {docked && (
+          <button
+            title="Toggle inspector"
+            aria-pressed={drawer === "inspector"}
+            onClick={() =>
+              setDrawer(drawer === "inspector" ? null : "inspector")
+            }
+          >
+            <PanelRight />
+          </button>
+        )}
+        <button
+          title="Settings"
+          onClick={() => {
+            if (docked) showPreview("split");
+            P("Settings");
+          }}
+        >
           <Settings />
         </button>
         <button
@@ -573,7 +632,10 @@ function Workspace({
           <Maximize />
         </button>
       </header>
-      {left && (
+      {docked && drawer && (
+        <div className="drawer-shade" onClick={() => setDrawer(null)} />
+      )}
+      {(docked ? drawer === "nav" : left) && (
         <nav>
           <button onClick={() => act({ op: "open" })}>
             <FolderOpen />
@@ -948,6 +1010,12 @@ function Workspace({
                 {s.pending.map((a) => (
                   <div className="row" key={a.key}>
                     <b>{owner(a.id)}</b>
+                    {s.fullAccess && (
+                      <p>
+                        Full access cannot change a pending request. Review this
+                        operation before deciding.
+                      </p>
+                    )}
                     {a.files && (
                       <button onClick={() => P("Code Review")}>
                         Review side by side
@@ -1010,17 +1078,30 @@ function Workspace({
                   >
                     <option value="default">Codex defaults</option>
                     <option value="full">
-                      Full access without approval prompts
+                      Full access · no routine prompts
                     </option>
                   </select>
                 </section>
                 <p>
-                  Full access allows editable Codex sessions to run commands and
-                  access files and network without approval prompts. Applies
-                  when a session starts or reconnects; existing sessions and the
-                  separate CLI keep their current settings. Read-only workers
-                  remain restricted. External policies may still apply.
+                  Full access allows editable sessions to run commands and
+                  access files and the network without routine approvals.
+                  Changes apply on the next turn. Running tasks and pending
+                  requests keep their original settings. Read-only workers and
+                  the separate CLI are unaffected. Codex may still require human
+                  review.
                 </p>
+                {s.jobs.some(
+                  (j) =>
+                    running(j) &&
+                    !j.readOnly &&
+                    j.requestedFullAccess !== undefined &&
+                    j.requestedFullAccess !== !!s.fullAccess,
+                ) && (
+                  <p className="warn" role="status">
+                    A running task is using the previous permissions. Finish or
+                    interrupt it before starting a new turn.
+                  </p>
+                )}
                 <label>Scheduling per project</label>
                 <section>
                   Max sessions
@@ -1111,7 +1192,16 @@ function Workspace({
           </article>
         )}
       </div>
-      <aside ref={inspector}>
+      <aside ref={inspector} hidden={docked && drawer !== "inspector"}>
+        {docked && (
+          <button
+            className="dismiss-inspector"
+            title="Close inspector"
+            onClick={() => setDrawer(null)}
+          >
+            <X />
+          </button>
+        )}
         <div className="v" onPointerDown={resize("x")} />
         <label>Inspector</label>
         <section>
@@ -1184,7 +1274,7 @@ function Workspace({
             {breaks.includes(p.id) ? "Return to desk" : "Coffee break"}
           </button>
         )}
-        {p.kind !== "main" && (
+        {p.id !== "main" && p.kind !== "main" && (
           <button
             onClick={async () => {
               const result = await act({ op: "removeSession", id: p.id });
@@ -1227,7 +1317,7 @@ function Workspace({
       </aside>
       <footer>
         <div className="h" onPointerDown={resize("y")} />
-        <section>
+        <section className="tool-tabs">
           <Terminal />
           {[
             "Conversation",
@@ -1237,15 +1327,22 @@ function Workspace({
             "Tests",
             "Git",
             "Preview",
+            "Terminal",
             "CLI",
           ].map((t) => (
             <button
-              className={t === tab ? "on" : ""}
+              className={t === tab || (t === "Preview" && docked) ? "on" : ""}
               key={t}
               onClick={() => {
+                if (t === "Preview") {
+                  showPreview("split");
+                  return;
+                }
                 T(t);
                 Q("");
-                if (t === "CLI" || t === "Preview") H(Math.max(h, 390));
+                if (t === "Terminal" && !snap.shell)
+                  void act({ op: "startShell" });
+                if (t === "CLI" || t === "Terminal") H(Math.max(h, 390));
               }}
             >
               {t}
@@ -1296,11 +1393,18 @@ function Workspace({
           visible={tab === "CLI"}
           running={!!snap.cli}
         />
-        <Preview visible={tab === "Preview"} />
+        <Cli
+          shell
+          cwd={s.cwd}
+          act={act}
+          visible={tab === "Terminal"}
+          running={!!snap.shell}
+        />
+
         <div
           ref={log}
           className="log"
-          hidden={tab === "CLI" || tab === "Preview"}
+          hidden={tab === "CLI" || tab === "Terminal"}
         >
           {tab === "Git" ? (
             <>
@@ -1342,6 +1446,42 @@ function Workspace({
           </section>
         )}
       </footer>
+      <div className="preview-dock" hidden={!docked}>
+        {!expanded && (
+          <div
+            className="split-handle"
+            role="separator"
+            tabIndex={0}
+            aria-label="Resize office and preview"
+            aria-orientation="vertical"
+            aria-valuemin={30}
+            aria-valuemax={65}
+            aria-valuenow={Math.round(split)}
+            title="Drag to resize · Double-click to reset"
+            onDoubleClick={() => setSplit(45)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                resizeSplit(split + (e.key === "ArrowLeft" ? -2 : 2));
+              }
+            }}
+            onPointerDown={(e) =>
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                resizeSplit((100 * e.clientX) / innerWidth);
+            }}
+          />
+        )}
+        <Preview
+          server={snap.server}
+          visible={docked}
+          expanded={expanded}
+          toggle={() => showPreview(expanded ? "split" : "full")}
+          close={() => showPreview("closed")}
+        />
+      </div>
     </div>
   );
 }

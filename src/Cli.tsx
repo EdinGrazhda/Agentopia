@@ -9,11 +9,13 @@ export default function Cli({
   act,
   visible,
   running,
+  shell = false,
 }: {
   cwd: string;
   act: (a: Action) => Promise<unknown>;
   visible: boolean;
   running: boolean;
+  shell?: boolean;
 }) {
   const node = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -27,29 +29,32 @@ export default function Cli({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(node.current);
-    const stop = window.office.listen((project, chunk) => {
-      if (cwd === project) term.write(chunk);
+    const stop = window.office.listen((project, chunk, isShell) => {
+      if (cwd === project && shell === isShell) term.write(chunk);
     });
-    const listener = term.onData((input) => void act({ op: "key", input }));
+    const listener = term.onData(
+      (input) => void act({ op: "key", shell, input }),
+    );
     const resize = new ResizeObserver(() => {
       if (!node.current?.clientWidth || !node.current?.clientHeight) return;
       fit.fit();
       term.focus();
       void act({
         op: "resize",
+        shell,
         cols: Math.max(term.cols, 2),
         rows: Math.max(term.rows, 2),
       });
     });
     resize.observe(node.current);
-    void act({ op: "repaint" });
+    void act({ op: "repaint", shell });
     return () => {
       resize.disconnect();
       listener.dispose();
       stop();
       term.dispose();
     };
-  }, [cwd, running]);
+  }, [cwd, running, shell]);
   return (
     <div
       style={{
@@ -63,22 +68,31 @@ export default function Cli({
         <>
           <section>
             <small>
-              Independent CLI · Approvals and input stay in this terminal
+              {shell
+                ? cwd + " · Ctrl+C stops the current command"
+                : "Independent CLI · Approvals and input stay in this terminal"}
             </small>
             <i />
-            <button onClick={() => act({ op: "stopCli" })}>
-              End CLI session
+            <button
+              onClick={() => act({ op: shell ? "stopShell" : "stopCli" })}
+            >
+              {shell ? "End terminal" : "End CLI session"}
             </button>
           </section>
           <div style={{ flex: 1, minHeight: 0 }} ref={node} />
         </>
       ) : (
         <section>
-          <button className="primary" onClick={() => act({ op: "startCli" })}>
-            Launch Codex CLI
+          <button
+            className="primary"
+            onClick={() => act({ op: shell ? "startShell" : "startCli" })}
+          >
+            {shell ? "Open terminal" : "Launch Codex CLI"}
           </button>
           <small>
-            Exclusive checkout access. Scheduled tasks wait until the CLI exits.
+            {shell
+              ? "Run local commands in " + cwd
+              : "Exclusive checkout access. Scheduled tasks wait until the CLI exits."}
           </small>
         </section>
       )}
